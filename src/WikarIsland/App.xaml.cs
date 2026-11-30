@@ -34,6 +34,7 @@ public partial class App : Application
     public static DownloadService Downloads { get; private set; } = null!;
     public static SpeechService Speech { get; private set; } = null!;
     public static VoiceService Voice { get; private set; } = null!;
+    public static AudioDucker Ducker { get; private set; } = null!;
     public static AssistantService Assistant { get; private set; } = null!;
     public static SpectrumService Spectrum { get; } = new();
     public static DeviceBatteryService Batteries { get; private set; } = null!;
@@ -191,6 +192,7 @@ public partial class App : Application
         Downloads = new DownloadService();
         Speech = new SpeechService();
         Voice = new VoiceService();
+        Ducker = new AudioDucker();
         Assistant = new AssistantService();
         Batteries = new DeviceBatteryService();
         Google = new GoogleService();
@@ -386,6 +388,7 @@ public partial class App : Application
             Panel.UpdateVoiceStatus();
         };
         if (Settings.VoiceEnabled) AppIndex.BuildInBackground(); // чтобы первая «запусти …» не ждала сканирования
+        Safe("приглушение музыки", Ducker.Start);
         if (Settings.VoiceEnabled) Safe("голосовой помощник", Voice.Start);
         Safe("погода", Weather.Start);
         Safe("уведомления", Notifications.Start);
@@ -584,6 +587,7 @@ public partial class App : Application
         Spectrum.Dispose();
         Game?.Dispose();
         Tablet?.Dispose();
+        Ducker?.ReleaseNow(); // музыка не должна остаться тихой после выхода
         Speech?.Stop();
         Voice?.Dispose();
         Music?.Dispose();

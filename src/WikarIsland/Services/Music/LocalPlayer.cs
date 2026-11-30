@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Threading;
 using Windows.Media;
@@ -17,6 +18,30 @@ public sealed class LocalPlayer : IDisposable
     private readonly Dispatcher _ui = Application.Current.Dispatcher;
     private MediaPlayer? _player;
 
+    // приглушение на время ответа Капсулки: одна громкость на все проигрыватели острова (Яндекс Музыка, радио)
+    private static readonly List<WeakReference<LocalPlayer>> All = new();
+    private static double _duck = 1;
+
+    public LocalPlayer()
+    {
+        lock (All) All.Add(new WeakReference<LocalPlayer>(this));
+    }
+
+    /// <summary>Громкость всех проигрывателей острова 0..1 (1 — как обычно). Голос Капсулки звучит отдельно и не меняется.</summary>
+    public static void SetDuck(double level)
+    {
+        _duck = Math.Clamp(level, 0, 1);
+        lock (All)
+        {
+            All.RemoveAll(w => !w.TryGetTarget(out _));
+            foreach (WeakReference<LocalPlayer> w in All)
+            {
+                if (!w.TryGetTarget(out LocalPlayer? lp) || lp._player is not { } p) continue;
+                try { p.Volume = _duck; } catch { /* проигрыватель закрыт */ }
+            }
+        }
+    }
+
     public event Action? Ended;
     public event Action? StateChanged;
     public event Action<string>? Failed;
@@ -28,7 +53,7 @@ public sealed class LocalPlayer : IDisposable
         get
         {
             if (_player != null) return _player;
-            var p = new MediaPlayer { AudioCategory = MediaPlayerAudioCategory.Media, AutoPlay = true };
+            var p = new MediaPlayer { AudioCategory = MediaPlayerAudioCategory.Media, AutoPlay = true, Volume = _duck };
             p.CommandManager.IsEnabled = true; // пауза/воспроизведение из медиапульта и медиаклавиш — сами
             p.CommandManager.NextBehavior.EnablingRule = MediaCommandEnablingRule.Always;
             p.CommandManager.PreviousBehavior.EnablingRule = MediaCommandEnablingRule.Always;

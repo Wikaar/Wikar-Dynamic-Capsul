@@ -1634,6 +1634,27 @@
                                 <TextBlock Text="Как Джарвис: «Есть, сэр», «Сделано»" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                             </StackPanel>
                         </CheckBox>
+                        <CheckBox x:Name="DuckMusicBox" Style="{StaticResource SetCheck}" Click="Voice_Changed">
+                            <StackPanel>
+                                <TextBlock Text="Приглушать музыку, пока Капсулка слушает и говорит" TextWrapping="Wrap"/>
+                                <TextBlock Text="Как навигатор в машине: музыка плавно тише, после ответа громкость возвращается" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <StackPanel x:Name="DuckOptions">
+                            <TextBlock Text="Музыка во время ответа" Style="{StaticResource SetHint}" Margin="0,6,0,2"/>
+                            <DockPanel>
+                                <TextBlock x:Name="DuckLevelText" DockPanel.Dock="Right" Style="{StaticResource SetHint}" VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="34"/>
+                                <Slider x:Name="DuckLevelSlider" Minimum="0" Maximum="0.6" SmallChange="0.05" LargeChange="0.1"
+                                        IsSnapToTickEnabled="True" TickFrequency="0.05"
+                                        VerticalAlignment="Center" ValueChanged="DuckLevel_Changed"/>
+                            </DockPanel>
+                            <CheckBox x:Name="DuckOthersBox" Style="{StaticResource SetCheck}" Click="Voice_Changed">
+                                <StackPanel>
+                                    <TextBlock Text="Приглушать и плееры вне Капсулы" TextWrapping="Wrap"/>
+                                    <TextBlock Text="Браузеры, Spotify, Яндекс Музыка, VLC, AIMP и другие. Игры и Discord не трогаются" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
                             </StackPanel>
                         </Border>
                         <StackPanel Orientation="Horizontal" Margin="4,14,0,6">

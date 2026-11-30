@@ -519,6 +519,7 @@ public sealed class GeminiLiveService : IDisposable
                 if (name == "end_conversation")
                 {
                     end = true;
+                    AssistantService.SetChatMode(false);
                     result = "Разговор окончен";
                 }
                 else

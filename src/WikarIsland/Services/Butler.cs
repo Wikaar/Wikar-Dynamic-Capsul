@@ -28,5 +28,6 @@ public static class Butler
 
     /// <summary>Что озвучить заранее: ответы на имя, подтверждения команд и прощание.</summary>
     public static IEnumerable<string> CachedPhrases =>
-        WakeReplies.Concat(AssistantService.AckPhrases).Append("Всегда к вашим услугам, сэр.");
+        WakeReplies.Concat(AssistantService.AckPhrases).Append("Всегда к вашим услугам, сэр.")
+        .Append("Извольте, сэр. О чём поговорим?").Append("Как скажете, сэр. Снова кратко.");
 }

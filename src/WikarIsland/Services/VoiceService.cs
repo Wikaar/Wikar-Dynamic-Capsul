@@ -652,7 +652,8 @@ public sealed partial class VoiceService : IDisposable
             return;
         }
         DateTime last = new[] { live.LastActivity, _liveSpokeAt, _liveUserAt }.Max();
-        if ((now - last).TotalSeconds > LiveIdleSeconds) EndLive();
+        // в режиме беседы человек дольше думает над ответом — ждём дольше
+        if ((now - last).TotalSeconds > (AssistantService.ChatMode ? LiveIdleSeconds * 2 : LiveIdleSeconds)) EndLive();
     }
 
     private void EndLive(bool silent = false)
@@ -927,7 +928,7 @@ public sealed partial class VoiceService : IDisposable
             // окно продлевается после каждой команды, «спасибо» или «хватит» его закрывают
             // пока играет музыка — не слушаем без имени: слова песни из колонок иначе становятся «командами»
             else if (App.Settings.VoiceFollowUp && !reply.EndTalk && App.Media.Current?.IsPlaying != true)
-                BeginCommand(chime: false, seconds: FollowUpSeconds);
+                BeginCommand(chime: false, seconds: AssistantService.ChatMode ? FollowUpSeconds * 2 : FollowUpSeconds);
             else Set(VoiceState.Waiting, "");
         });
     }

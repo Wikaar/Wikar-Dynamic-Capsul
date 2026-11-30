@@ -29,7 +29,7 @@ public sealed record AiPreset(string Key, string Name, string BaseUrl, string Mo
 /// поиск), остальное — ИИ через OpenAI-совместимый API (Groq, Gemini, OpenRouter, Ollama…) с инструментами,
 /// чтобы ИИ тоже мог управлять ПК. Опасное (выключение, перезагрузка) — только после «да».
 /// </summary>
-public sealed class AssistantService
+public sealed partial class AssistantService
 {
     public static readonly AiPreset[] Presets =
     {
@@ -99,6 +99,50 @@ public sealed class AssistantService
     public static bool AiConfigured => App.Settings.AiBaseUrl.Length > 0 && App.Settings.AiModel.Length > 0
                                        && (App.Settings.AiKey.Length > 0 || App.Settings.AiPreset == "ollama");
 
+    // ---------- режим беседы ----------
+
+    private static DateTime _chatUntil = DateTime.MinValue;
+    private const int ChatMinutes = 10;
+
+    /// <summary>
+    /// Режим беседы: вместо коротких докладов Капсулка рассказывает и поддерживает разговор. Включается фразами
+    /// «расскажи подробнее», «давай поболтаем»; выключается «короче», «хватит болтать», концом разговора или 10 минутами тишины.
+    /// </summary>
+    public static bool ChatMode => DateTime.Now < _chatUntil;
+
+    public static void SetChatMode(bool on) => _chatUntil = on ? DateTime.Now.AddMinutes(ChatMinutes) : DateTime.MinValue;
+
+    // просьба поговорить без темы — отвечаем сами; «расскажи подробнее о …» — сразу к ИИ, уже в режиме беседы
+    [GeneratedRegex(@"^(?:давай\s+)?(?:поболтаем|поговорим|побеседуем|поболтай со мной|поговори со мной|пообщаемся)$|^(?:включи\s+)?режим (?:беседы|разговора)$")]
+    private static partial Regex ChatOnlyRegex();
+
+    [GeneratedRegex(@"(?:расскажи|объясни|опиши|расскажи мне)\s+(?:мне\s+)?(?:поподробнее|подробнее|подробно|развернуто)|^(?:поподробнее|подробнее|а подробнее)\b|давай (?:поболтаем|поговорим|побеседуем|пообщаемся)|поболтай со мной|поговори со мной|режим (?:беседы|разговора)|отвечай (?:подробно|подробнее|развернуто)")]
+    private static partial Regex ChatOnRegex();
+
+    [GeneratedRegex(@"^(?:короче|покороче|кратко|коротко|а короче)$|отвечай (?:коротко|кратко|короче|покороче)|хватит (?:болтать|болтовни|разговаривать|рассказывать)|(?:выключи|отключи|выйди из) (?:режима? )?(?:беседы|разговора)|режим команд")]
+    private static partial Regex ChatOffRegex();
+
+    /// <summary>Включить/выключить режим беседы по фразе. Возвращает ответ, если фраза была только об этом.</summary>
+    private static AssistantReply? ChatSwitch(string text)
+    {
+        if (ChatOffRegex().IsMatch(text))
+        {
+            bool was = ChatMode;
+            SetChatMode(false);
+            if (text.Split(' ').Length <= 4)
+                return new AssistantReply(was ? "Как скажете, сэр. Снова кратко." : "Я и так краток, сэр.", Silent: true);
+            return null;
+        }
+        if (ChatOnRegex().IsMatch(text))
+        {
+            SetChatMode(true);
+            if (ChatOnlyRegex().IsMatch(text)) return new AssistantReply("Извольте, сэр. О чём поговорим?");
+            return null;
+        }
+        if (ChatMode) SetChatMode(true); // разговор идёт — продлеваем
+        return null;
+    }
+
     /// <param name="speak">Если задан — ответ ИИ отдаётся сюда по предложениям, пока ещё генерируется (голос начинает раньше).</param>
     public async Task<AssistantReply> HandleAsync(string spoken, Action<string>? speak = null)
     {
@@ -121,6 +165,12 @@ public sealed class AssistantService
         }
 
         App.LogVoice($"Команда: «{spoken}»");
+
+        if (ChatSwitch(text) is { } chat)
+        {
+            App.LogVoice($"  режим беседы: {(ChatMode ? "вкл" : "выкл")}");
+            return chat;
+        }
 
         // музыка — до быстрых команд и с проверкой: говорим «играет …» только если медиапульт Windows это подтверждает
         if (ParseMusic(text) is { } music)
@@ -189,9 +239,15 @@ public sealed class AssistantService
         Match m;
 
         if (Regex.IsMatch(t, @"^(стоп|хватит|замолчи|молчи|отмена|тихо|забудь|отбой|все|все хватит|свободна|свободен)$"))
+        {
+            SetChatMode(false);
             return new AssistantReply("", Silent: true, EndTalk: true);
+        }
         if (Regex.IsMatch(t, @"^(спасибо|благодарю|спасибо большое|пока|до свидания|все спасибо)\b"))
+        {
+            SetChatMode(false);
             return new AssistantReply("Всегда к вашим услугам, сэр.", Silent: true, EndTalk: true);
+        }
         if (Regex.IsMatch(t, @"^(привет|здравствуй|добрый (день|вечер)|доброе утро)\b") && t.Split(' ').Length <= 3)
             return new AssistantReply(Greeting());
 
@@ -1217,7 +1273,13 @@ public sealed class AssistantService
             "Манера суховатая и сдержанная, как у настоящего английского дворецкого: ровный тон, никаких восклицаний и восторгов " +
             "(не говори «Отлично!», «Конечно!», «С радостью!», «Супер»), без заискивания, смайлов и лишней теплоты; " +
             "ирония едва заметная, похвалы и сочувствие — одним сухим словом. " +
-            "Отвечай по-русски и КОРОТКО — одно-два предложения, не больше 40 слов: ответ озвучивается голосом. " +
+            (ChatMode
+                ? "Сейчас режим беседы: пользователь хочет поговорить или узнать подробнее. Отвечай по-русски развёрнуто и живо — " +
+                  "до 6–8 предложений, около 150 слов: рассказывай, объясняй, приводи пример, можешь задать встречный вопрос. " +
+                  "Манера та же — сухой британский дворецкий. Команды на компьютере по-прежнему докладывай одной фразой. "
+                : "Отвечай по-русски и КОРОТКО — одно-два предложения, не больше 40 слов: ответ озвучивается голосом. ") +
+            "Если просят рассказать подробнее, поболтать или поговорить — вызови chat_mode с on=true и отвечай развёрнуто; " +
+            "попросят «короче» или «хватит болтать» — chat_mode с on=false и снова кратко. " +
             "Без markdown, списков, ссылок, кавычек, скобок и эмодзи; числа и единицы пиши так, как их произносят. " +
             "Речь пользователя распознаётся автоматически и может быть искажена — угадывай смысл, особенно названия игр и программ. " +
             "Если просят что-то сделать на компьютере — вызывай подходящий инструмент, а потом коротко подтверди. " +
@@ -1273,6 +1335,9 @@ public sealed class AssistantService
 
         return new JsonArray
         {
+            Fn("chat_mode", "Режим беседы. on=true — пользователь просит рассказать подробнее, поболтать, поговорить: дальше отвечай развёрнуто. " +
+                "on=false — просит короче или «хватит болтать»: снова кратко.",
+                new JsonObject { ["on"] = Bool("Включить (true) или выключить (false)") }, "on"),
             Fn("open_app", "Запустить игру, программу или ярлык по названию (точное название из списка игр, если подходит). Находит и игры, которые просто лежат в папке на диске.",
                 new JsonObject { ["name"] = Str("Название игры или программы") }, "name"),
             Fn("play_music", "Включить музыку в Яндекс Музыке, YouTube Music или Spotify: откроет сервис, найдёт и включит; без запроса — «Моя волна»/«Мой джем». " +
@@ -1412,6 +1477,15 @@ public sealed class AssistantService
 
         switch (name)
         {
+            case "chat_mode":
+            {
+                bool on = B("on");
+                SetChatMode(on);
+                App.LogVoice($"  режим беседы (ИИ): {(on ? "вкл" : "выкл")}");
+                return on
+                    ? "Режим беседы включён: отвечай развёрнуто, до 6–8 предложений, пока не попросят короче"
+                    : "Режим беседы выключен: снова одно-два предложения";
+            }
             case "open_app":
             {
                 AppEntry? e = AppIndex.FindConfident(S("name"));
@@ -1812,7 +1886,8 @@ public sealed class AssistantService
             ["model"] = model,
             ["messages"] = messages.DeepClone(),
             ["temperature"] = 0.6,
-            ["max_tokens"] = effort != null ? 600 : 400, // Groq засчитывает max_tokens в лимит токенов в минуту
+            // Groq засчитывает max_tokens в лимит токенов в минуту; в режиме беседы ответы длиннее
+            ["max_tokens"] = ChatMode ? (effort != null ? 1400 : 1000) : effort != null ? 600 : 400,
         };
         if (effort != null)
         {

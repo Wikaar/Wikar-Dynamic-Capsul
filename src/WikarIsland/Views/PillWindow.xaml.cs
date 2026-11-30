@@ -471,9 +471,23 @@ public partial class PillWindow : Window
     /// </summary>
     private void KeepOnTop()
     {
-        if (!App.Settings.AlwaysOnTop) return;
+        // открыт выпадающий список или меню — не поднимаем окна: иначе панель накрывает список и он «закрывается»
+        if (!App.Settings.AlwaysOnTop || AnyPopupOpen()) return;
         if (IsVisible) NativeMethods.BringToTopmost(new WindowInteropHelper(this).Handle);
-        if (App.Panel?.IsVisible == true) NativeMethods.BringToTopmost(new WindowInteropHelper(App.Panel).Handle);
+        // с панелью сейчас работают (она активна) — её и так ничто не перекрывает
+        if (App.Panel is { IsVisible: true, IsActive: false }) NativeMethods.BringToTopmost(new WindowInteropHelper(App.Panel).Handle);
+    }
+
+    /// <summary>Открыт ли у программы какой-нибудь выпадающий список, подсказка-меню или контекстное меню.</summary>
+    private static bool AnyPopupOpen()
+    {
+        foreach (PresentationSource source in PresentationSource.CurrentSources)
+        {
+            if (source is HwndSource { IsDisposed: false, RootVisual: FrameworkElement { IsVisible: true } root }
+                && root.GetType().Name == "PopupRoot")
+                return true;
+        }
+        return false;
     }
 
     // ---------- «Не беспокоить» ----------

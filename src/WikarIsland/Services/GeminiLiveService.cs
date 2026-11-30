@@ -76,6 +76,34 @@ public sealed class GeminiLiveService : IDisposable
     /// </summary>
     public bool IsSpeaking => _turnActive || _play is { BufferedBytes: > 0 } || _speechTask is { IsCompleted: false };
 
+    // Капсулка уже ответила на одно имя сама (из кэша) — ответ Gemini на это же имя глушим, чтобы не было двух «Слушаю, сэр»
+    private DateTime _muteNameUntil = DateTime.MinValue;
+    private bool _mutingTurn;
+
+    public void MuteNameReply() => _muteNameUntil = DateTime.Now.AddSeconds(6);
+
+    /// <summary>Этот ответ модели — на одно имя, а мы уже ответили? Тогда не играем и не показываем его.</summary>
+    private bool MuteThisTurn()
+    {
+        if (_mutingTurn) return !(_userText.Length > 0 && !VoiceService.OnlyWake(_userText.ToString())) || Unmute();
+        if (DateTime.Now >= _muteNameUntil) return false;
+        if (_userText.Length > 0 && !VoiceService.OnlyWake(_userText.ToString()))
+        {
+            _muteNameUntil = DateTime.MinValue; // после имени сразу сказали просьбу — это настоящий ответ
+            return false;
+        }
+        _mutingTurn = true;
+        return true;
+    }
+
+    private bool Unmute()
+    {
+        // расшифровка запоздала: в этом ходе всё-таки была просьба — дальше ответ звучит
+        _mutingTurn = false;
+        _muteNameUntil = DateTime.MinValue;
+        return false;
+    }
+
     public event Action<string>? UserSaid;    // распознанная речь пользователя (накопительно за ход)
     public event Action<string>? ModelSaid;   // текст ответа (накопительно за ход)
     public event Action? TurnDone;
@@ -475,6 +503,7 @@ public sealed class GeminiLiveService : IDisposable
                 foreach (JsonNode? part in parts)
                 {
                     if (part?["inlineData"]?["data"]?.ToString() is not { Length: > 0 } b64) continue;
+                    if (MuteThisTurn()) continue;
                     if (_ownVoice)
                     {
                         _turnActive = true; // звук Gemini не играем — говорит голос Капсулки по тексту ответа
@@ -489,14 +518,23 @@ public sealed class GeminiLiveService : IDisposable
                 }
             }
 
-            if (content["outputTranscription"]?["text"]?.ToString() is { Length: > 0 } said)
+            if (content["outputTranscription"]?["text"]?.ToString() is { Length: > 0 } said && !MuteThisTurn())
             {
                 _modelText.Append(said);
                 ModelSaid?.Invoke(_modelText.ToString().Trim());
                 if (_ownVoice) QueueSpeech(said);
             }
 
-            if (content["turnComplete"]?.GetValue<bool>() == true)
+            if (content["turnComplete"]?.GetValue<bool>() == true && _mutingTurn)
+            {
+                // ответ на одно имя пропущен целиком: разговор продолжается, ждём просьбу
+                _mutingTurn = false;
+                _muteNameUntil = DateTime.MinValue;
+                _turnActive = false;
+                _userText.Clear();
+                App.LogVoice("Live: ответ на одно имя пропущен — Капсулка уже ответила");
+            }
+            else if (content["turnComplete"]?.GetValue<bool>() == true)
             {
                 if (_ownVoice) FlushSpeech();
                 _turnActive = false;

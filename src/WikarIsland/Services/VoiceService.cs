@@ -477,6 +477,15 @@ public sealed partial class VoiceService : IDisposable
     }
 
     /// <summary>Всё, что после слова «Капсулка» (если слова нет — весь текст).</summary>
+    /// <summary>Сказали только имя («Капсула.», «Капсулка») — без просьбы.</summary>
+    internal static bool OnlyWake(string text)
+    {
+        string t = text.Trim().Trim('.', ',', '!', '?', '…', ' ');
+        if (t.Length == 0) return true;
+        if (t.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 1) return true; // одно слово — имя, как бы его ни расслышали
+        return AfterWake(t).Length < 2;
+    }
+
     private static string AfterWake(string text)
     {
         Match m = WakeWord().Match(text);
@@ -843,6 +852,7 @@ public sealed partial class VoiceService : IDisposable
             return;
         }
         _greeting = true;
+        _live?.MuteNameReply(); // Gemini тоже услышала имя — её «Слушаю, сэр» не озвучиваем, хватит одного ответа
         _ui.BeginInvoke(async () =>
         {
             try

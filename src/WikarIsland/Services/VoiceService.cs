@@ -45,6 +45,9 @@ public sealed partial class VoiceService : IDisposable
     private DateTime _commandUntil;
     private bool _heardSomething;    // в режиме команды уже что-то сказали
     private bool _deaf;              // пока думаем и говорим — не слушаем себя
+    private bool _greeted;           // на это обращение уже ответили «Слушаю, сэр»
+    private volatile bool _greeting; // Капсулка отвечает на имя — микрофон не отправляем в Gemini
+    private DateTime _liveLoudAt;    // когда в живом режиме последний раз звучал голос в микрофоне
     private bool _starting;
     private string? _deviceId;       // какой микрофон открыт
     private volatile bool _lost;     // Windows отключила микрофон (0x88890004 и т. п.)
@@ -122,6 +125,8 @@ public sealed partial class VoiceService : IDisposable
                 }
                 OpenMicrophone();
                 Set(VoiceState.Waiting, "");
+                // фразы дворецкого озвучиваем заранее — на «Капсулка» ответ из кэша звучит мгновенно
+                if (App.Settings.VoiceGreet) _ui.BeginInvoke(() => App.Speech.PrecacheButler());
                 _watch?.Dispose();
                 _watch = new System.Threading.Timer(_ => WatchMicrophone(), null, 3000, 3000);
             }
@@ -173,9 +178,10 @@ public sealed partial class VoiceService : IDisposable
             return;
         }
         if (State is VoiceState.Speaking or VoiceState.Thinking) App.Speech.Stop();
-        if (TryStartLive()) return;
+        if (TryStartLive(greetNow: true)) return;
         if (State is VoiceState.Speaking or VoiceState.Thinking) App.Speech.Stop();
         BeginCommand(chime: true, seconds: 7);
+        Greet(); // по горячей клавише ждут ответа сразу
     }
 
     /// <summary>Клик по капсуле во время разговора — замолчать и перестать слушать.</summary>
@@ -417,12 +423,21 @@ public sealed partial class VoiceService : IDisposable
             if (TryStartLive(audio)) return;
             string rest = AfterWake(text);
             if (rest.Length > 0) DispatchHeard(rest, audio);
-            else BeginCommand(chime: true, seconds: 8);
+            else
+            {
+                BeginCommand(chime: true, seconds: 8);
+                Greet();
+            }
             return;
         }
 
         string command = AfterWake(text);
-        if (command.Length < 2) return; // сказали только «Капсулка» или шум — ждём команду дальше
+        if (command.Length < 2)
+        {
+            // сказали только «Капсулка» и замолчали — дворецкий отзывается «Слушаю, сэр»
+            if (WakeWord().IsMatch(text)) Greet();
+            return; // ждём команду дальше
+        }
         // в режиме разговора при играющей музыке без имени не слушаем — это слова песни
         if (_followUp && App.Media.Current?.IsPlaying == true && !WakeWord().IsMatch(text))
         {
@@ -473,7 +488,7 @@ public sealed partial class VoiceService : IDisposable
     // ---------- Gemini Live ----------
 
     /// <summary>Начать живой разговор, если он включён. prefill — уже записанная фраза («Капсулка, открой…»).</summary>
-    private bool TryStartLive(byte[]? prefill = null)
+    private bool TryStartLive(byte[]? prefill = null, bool greetNow = false)
     {
         if (!GeminiLiveService.Available || DateTime.Now < _liveOffUntil) return false;
         byte[] head;
@@ -496,6 +511,9 @@ public sealed partial class VoiceService : IDisposable
         _liveUserText = "";
         _liveFallingBack = false;
         _liveVoiceAfterWake = false;
+        _greeted = !App.Settings.VoiceGreet;
+        _greeting = false;
+        _liveLoudAt = DateTime.MinValue;
         lock (_lock)
         {
             _liveAudio.SetLength(0);
@@ -541,8 +559,10 @@ public sealed partial class VoiceService : IDisposable
         _liveMode = true;
         App.LogVoice("Live: сеанс начат");
         if (head.Length > 0) live.SendAudio(head, head.Length);
-        Chime.Play();
+        if (App.Settings.LiveOwnVoice && SpeechService.IsFish(App.Settings.VoiceName)) FishAudioTts.Warmup();
+        if (!App.Settings.VoiceGreet) Chime.Play();
         Set(VoiceState.Listening, "");
+        if (greetNow && App.Settings.VoiceGreet) LiveGreet();
         return true;
     }
 
@@ -551,9 +571,10 @@ public sealed partial class VoiceService : IDisposable
     {
         GeminiLiveService? live = _live;
         if (live == null) return;
-        bool speaking = live.IsSpeaking;
+        if (MicLevel > 0.2f) _liveLoudAt = DateTime.Now;
+        bool speaking = live.IsSpeaking || _greeting;
         if (speaking) _liveSpokeAt = DateTime.Now;
-        if (App.Settings.LiveBargeIn || (!speaking && (DateTime.Now - _liveSpokeAt).TotalMilliseconds > 500))
+        if ((App.Settings.LiveBargeIn && !_greeting) || (!speaking && (DateTime.Now - _liveSpokeAt).TotalMilliseconds > 500))
         {
             live.SendAudio(_pcm, bytes);
             if (!speaking)
@@ -581,6 +602,16 @@ public sealed partial class VoiceService : IDisposable
         GeminiLiveService? live = _live;
         if (live == null) return;
         bool speaking = live.IsSpeaking;
+        if (!_greeted && !speaking && !_liveAnyUser && !_liveAnswered)
+        {
+            // после имени полсекунды тишины — значит, команду ещё не сказали: «Слушаю, сэр»
+            DateTime now0 = DateTime.Now;
+            double since = (now0 - _liveStartedAt).TotalSeconds;
+            DateTime lastLoud = _liveLoudAt > _liveStartedAt ? _liveLoudAt : _liveStartedAt;
+            if (since > 3) _greeted = true; // поздно — уже не к месту
+            else if (since >= 0.6 && (now0 - lastLoud).TotalMilliseconds >= 450) LiveGreet();
+        }
+        if (_greeting) return; // «Слушаю, сэр» ещё звучит — это не ответ модели, разговор не заканчиваем
         if (speaking && !_liveWasSpeaking) Set(VoiceState.Speaking, _liveModelText);
         if (!speaking && _liveWasSpeaking)
         {
@@ -743,8 +774,77 @@ public sealed partial class VoiceService : IDisposable
         _followUp = !chime; // без звонка — это режим разговора после команды, а не «Капсулка»/горячая клавиша
         _heardSomething = false;
         _commandUntil = DateTime.Now.AddSeconds(seconds);
-        if (chime) Chime.Play();
+        _greeted = false;
+        if (chime)
+        {
+            // с ответом на имя звонок не нужен: если после имени помолчать, Капсулка скажет «Слушаю, сэр»
+            if (!App.Settings.VoiceGreet) Chime.Play();
+            if (SpeechService.IsFish(App.Settings.VoiceName)) FishAudioTts.Warmup();
+        }
         Set(VoiceState.Listening, "");
+    }
+
+    /// <summary>
+    /// Ответ дворецкого на одно имя: «Слушаю, сэр», «Да, сэр?»… Звучит из кэша мгновенно; пока фраз в кэше нет —
+    /// звонок, а фразы озвучиваются в фоне на будущее.
+    /// </summary>
+    private void Greet()
+    {
+        if (_greeted || _liveMode || !App.Settings.VoiceGreet) return;
+        _greeted = true;
+        string phrase = Butler.WakeReply();
+        byte[]? clip = App.Speech.CachedClip(phrase);
+        if (clip == null)
+        {
+            Chime.Play();
+            _ui.BeginInvoke(() => App.Speech.PrecacheButler());
+            return;
+        }
+        _deaf = true; // свой голос не слушаем
+        _ui.BeginInvoke(async () =>
+        {
+            if (State != VoiceState.Off)
+            {
+                Set(VoiceState.Speaking, phrase);
+                await App.Speech.PlayClipAsync(clip);
+                await Task.Delay(200); // хвост собственного голоса в микрофоне
+            }
+            ResetRecognizer();
+            _deaf = false;
+            if (State == VoiceState.Off || !_command) return;
+            _followUp = false; // ответили на обращение — слушаем команду даже при музыке
+            _commandUntil = DateTime.Now.AddSeconds(8);
+            Set(VoiceState.Listening, "");
+        });
+    }
+
+    /// <summary>То же в живом режиме: имя сказано, дальше тишина — отзываемся, микрофон в Gemini на это время не идёт.</summary>
+    private void LiveGreet()
+    {
+        _greeted = true;
+        string phrase = Butler.WakeReply();
+        byte[]? clip = App.Speech.CachedClip(phrase);
+        if (clip == null)
+        {
+            Chime.Play();
+            _ui.BeginInvoke(() => App.Speech.PrecacheButler());
+            return;
+        }
+        _greeting = true;
+        _ui.BeginInvoke(async () =>
+        {
+            try
+            {
+                Set(VoiceState.Speaking, phrase);
+                await App.Speech.PlayClipAsync(clip);
+            }
+            finally
+            {
+                _liveSpokeAt = DateTime.Now;
+                _greeting = false;
+            }
+            if (_live != null && !_live.IsSpeaking) Set(VoiceState.Listening, "");
+        });
     }
 
     private void ResetRecognizer()

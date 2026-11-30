@@ -144,6 +144,9 @@ public partial class PanelWindow
         FishKeyBox.Password = s.FishKey;
         FishVoiceBox.Text = s.FishVoiceId;
         FishModelBox.Text = s.FishModel.Length > 0 ? s.FishModel : FishAudioTts.DefaultModel;
+        FishLatencyNormal.IsChecked = FishAudioTts.Latency == "normal";
+        FishLatencyBalanced.IsChecked = FishAudioTts.Latency == "balanced";
+        FishLatencyLow.IsChecked = FishAudioTts.Latency == "low";
         FishStatus.Text = SpeechService.IsFish(s.VoiceName)
             ? FishAudioTts.Configured ? "Капсулка говорит вашим голосом Fish Audio." : "Голос Fish Audio выбран, но нет ключа или ID голоса."
             : "Используйте голоса, на которые у вас есть права.";
@@ -174,6 +177,7 @@ public partial class PanelWindow
         LoadVoiceSettings(); // в списке голосов отметится «Свой голос»
         LoadFishSettings();
         FishStatus.Text = "Сохранено. Теперь Капсулка говорит голосом Fish Audio (ключ зашифрован).";
+        if (s.VoiceGreet) App.Speech.PrecacheButler(); // «Слушаю, сэр» — уже новым голосом
     }
 
     private async void FishTest_Click(object sender, RoutedEventArgs e)
@@ -212,4 +216,14 @@ public partial class PanelWindow
     }
 
     private void FishGetKey_Click(object sender, RoutedEventArgs e) => ShellHelper.Open(FishAudioTts.KeysUrl);
+
+    private void FishLatency_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) return;
+        AppSettings s = App.Settings;
+        s.FishLatency = FishLatencyNormal.IsChecked == true ? "normal" : FishLatencyLow.IsChecked == true ? "low" : "balanced";
+        s.Save();
+        // фразы дворецкого заново — уже в новом режиме (старые файлы кэша просто перестанут использоваться)
+        if (SpeechService.IsFish(s.VoiceName) && s.VoiceGreet) App.Speech.PrecacheButler();
+    }
 }

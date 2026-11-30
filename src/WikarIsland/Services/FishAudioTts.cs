@@ -20,7 +20,43 @@ public static class FishAudioTts
     public const string DefaultModel = "s2.1-pro-free";
     public const string KeysUrl = "https://fish.audio/app/api-keys";
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    // соединение держим открытым подольше: повторный TLS-рукопожатие — лишние 100–300 мс к каждой фразе
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(10),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(30),
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(30),
+    };
+
+    private static DateTime _warmAt = DateTime.MinValue;
+
+    /// <summary>Режим задержки из настроек: normal (качество), balanced (быстрее), low (быстрее всего).</summary>
+    public static string Latency => App.Settings.FishLatency is "normal" or "low" ? App.Settings.FishLatency : "balanced";
+
+    /// <summary>
+    /// Прогрев: на слово «Капсулка» заранее открываем соединение с Fish Audio (запрос без текста, бесплатно),
+    /// чтобы ответ не ждал подключения.
+    /// </summary>
+    public static void Warmup()
+    {
+        if (!Configured || (DateTime.Now - _warmAt).TotalSeconds < 45) return;
+        _warmAt = DateTime.Now;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Head, "https://api.fish.audio/v1/tts");
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using HttpResponseMessage warm = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            }
+            catch
+            {
+                // не прогрелось — подключимся при первой фразе
+            }
+        });
+    }
 
     public static bool Configured => App.Settings.FishKey.Length > 0 && VoiceId(App.Settings.FishVoiceId).Length > 0;
 
@@ -42,6 +78,19 @@ public static class FishAudioTts
 
     public static async Task<byte[]> SynthesizeAsync(string text, string key, string voice, string model, int ratePercent, CancellationToken token)
     {
+        try
+        {
+            return await SynthesizeAsync(text, key, voice, model, ratePercent, Latency, token);
+        }
+        catch (HttpRequestException ex) when (Latency == "low" && ex.StatusCode == System.Net.HttpStatusCode.BadRequest)
+        {
+            // модель не знает режим low — говорим в balanced
+            return await SynthesizeAsync(text, key, voice, model, ratePercent, "balanced", token);
+        }
+    }
+
+    private static async Task<byte[]> SynthesizeAsync(string text, string key, string voice, string model, int ratePercent, string latency, CancellationToken token)
+    {
         string id = VoiceId(voice);
         if (key.Trim().Length == 0) throw new InvalidOperationException("Нет ключа Fish Audio");
         if (id.Length == 0) throw new InvalidOperationException("Не указан ID голоса Fish Audio");
@@ -52,7 +101,7 @@ public static class FishAudioTts
             ["reference_id"] = id,
             ["format"] = "mp3",
             ["mp3_bitrate"] = 128,
-            ["latency"] = "balanced",
+            ["latency"] = latency,
             ["normalize"] = true,
             ["prosody"] = new JsonObject { ["speed"] = Math.Clamp(1 + ratePercent / 100.0, 0.5, 2.0) },
         };

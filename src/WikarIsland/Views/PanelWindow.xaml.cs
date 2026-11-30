@@ -2959,6 +2959,10 @@ public partial class PanelWindow : Window
         AiModelBox.Text = s.AiModel;
         AiKeyBox.Password = s.AiKey;
         GroqKeyBox.Password = s.GroqKey;
+        MistralBackupBox.IsChecked = s.MistralBackup;
+        MistralModelBox.Text = s.MistralModel;
+        MistralChatModelBox.Text = s.MistralChatModel;
+        MistralKeyBox.Password = s.MistralKey;
         AiPreset current = AssistantService.Preset;
         AiGetKeyButton.Visibility = current.KeyUrl.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         AiGetKeyButton.Content = current.Key == "ollama" ? "Скачать Ollama" : "Получить бесплатный ключ";
@@ -3050,6 +3054,27 @@ public partial class PanelWindow : Window
     }
 
     private void GroqGetKey_Click(object sender, RoutedEventArgs e) => ShellHelper.Open("https://console.groq.com/keys");
+
+    private void MistralBackup_Changed(object sender, RoutedEventArgs e)
+    {
+        App.Settings.MistralBackup = MistralBackupBox.IsChecked == true;
+        App.Settings.Save();
+    }
+
+    private void MistralGetKey_Click(object sender, RoutedEventArgs e) => ShellHelper.Open(AssistantService.MistralKeyUrl);
+
+    private async void MistralTest_Click(object sender, RoutedEventArgs e)
+    {
+        AppSettings s = App.Settings;
+        s.MistralBackup = MistralBackupBox.IsChecked == true;
+        s.MistralModel = MistralModelBox.Text.Trim().Length > 0 ? MistralModelBox.Text.Trim() : "mistral-small-latest";
+        s.MistralChatModel = MistralChatModelBox.Text.Trim();
+        s.MistralKey = MistralKeyBox.Password;
+        s.Save();
+        MistralModelBox.Text = s.MistralModel;
+        MistralStatus.Text = "Проверяю…";
+        MistralStatus.Text = await AssistantService.TestMistralAsync();
+    }
 
     private async void AiTest_Click(object sender, RoutedEventArgs e)
     {

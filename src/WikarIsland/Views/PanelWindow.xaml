@@ -1838,6 +1838,51 @@
                             </StackPanel>
                         </Border>
                         <StackPanel Orientation="Horizontal" Margin="4,14,0,6">
+                            <TextBlock Text="ЗАПАСНОЙ МОЗГ — MISTRAL" Style="{StaticResource SetGroup}"/>
+                            <ToggleButton x:Name="HelpMistral" Style="{StaticResource HelpToggle}"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource SetHint}" Margin="4,0,4,6" TextWrapping="Wrap" Text="Когда у основного мозга кончился бесплатный лимит, нет связи или сервер не отвечает, Капсулка отвечает через Mistral: бесплатно около миллиарда токенов в месяц, 1 запрос в секунду. После лимита основной мозг минуту отдыхает, потом Капсулка снова пробует его. Для ключа нужна регистрация с подтверждением телефона; бесплатные запросы Mistral может использовать для обучения."
+                                   Visibility="{Binding IsChecked, ElementName=HelpMistral, Converter={StaticResource BoolToVis}}"/>
+                        <Border Style="{StaticResource SetCard}">
+                            <StackPanel>
+                        <CheckBox x:Name="MistralBackupBox" Style="{StaticResource SetCheck}" Click="MistralBackup_Changed">
+                            <StackPanel>
+                                <TextBlock Text="Подменять основной мозг Mistral, когда тот недоступен" TextWrapping="Wrap"/>
+                                <TextBlock Text="Цепочка: Gemini Live → основной мозг → Mistral" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <Grid Margin="0,4,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="74"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Модель" Style="{StaticResource SetHint}" VerticalAlignment="Center"/>
+                            <TextBox x:Name="MistralModelBox" Grid.Column="1" Style="{StaticResource SetBox}" FontFamily="Cascadia Mono, Consolas"/>
+                        </Grid>
+                        <Grid Margin="0,4,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="74"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Беседа" Style="{StaticResource SetHint}" VerticalAlignment="Center"/>
+                            <TextBox x:Name="MistralChatModelBox" Grid.Column="1" Style="{StaticResource SetBox}" FontFamily="Cascadia Mono, Consolas"/>
+                        </Grid>
+                        <Grid Margin="0,4,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="74"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Ключ" Style="{StaticResource SetHint}" VerticalAlignment="Center"/>
+                            <PasswordBox x:Name="MistralKeyBox" Grid.Column="1" Style="{StaticResource SetPassword}"/>
+                        </Grid>
+                        <WrapPanel Margin="0,6,0,0">
+                            <Button Style="{StaticResource SetButton}" Content="Сохранить и проверить" Click="MistralTest_Click"/>
+                            <Button Style="{StaticResource SetButton}" Content="Получить бесплатный ключ" Click="MistralGetKey_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="MistralStatus" Style="{StaticResource SetHint}" Margin="0,2,0,2" TextWrapping="Wrap" Text="Ключ хранится зашифрованным."/>
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" Margin="4,14,0,6">
                             <TextBlock Text="БЫСТРАЯ СТРОКА" Style="{StaticResource SetGroup}"/>
                             <ToggleButton x:Name="Help7" Style="{StaticResource HelpToggle}"/>
                         </StackPanel>

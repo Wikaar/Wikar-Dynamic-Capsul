@@ -82,7 +82,7 @@ public sealed class SpeechService
         {
             List<string> parts = SplitForSpeech(text);
             // Edge недавно не отвечал — не ждём его таймаутов, сразу говорим голосом Windows
-            Task<byte[]?>? next = CanSynthesize() ? TrySynthesizeAsync(parts[0], token) : null;
+            Task<byte[]?>? next = AudioFor(parts[0], token);
             for (int i = 0; i < parts.Count; i++)
             {
                 byte[]? mp3 = next != null ? await next : null;
@@ -123,10 +123,13 @@ public sealed class SpeechService
         {
             if (FishAudioTts.Configured && DateTime.Now >= _fishDownUntil)
             {
+                string fishId = FishIdentity();
+                if (VoiceCache.Get(fishId, text) is { } cachedFish) return cachedFish;
                 try
                 {
                     byte[] fish = await FishAudioTts.SynthesizeAsync(text, token);
                     LastError = null;
+                    VoiceCache.Put(fishId, text, fish);
                     return fish;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -141,12 +144,15 @@ public sealed class SpeechService
                 }
             }
             voice = FishFallbackVoice;
-            if (DateTime.Now < _edgeDownUntil) return null;
         }
+        string edgeId = EdgeIdentity(voice);
+        if (VoiceCache.Get(edgeId, text) is { } cachedEdge) return cachedEdge;
+        if (DateTime.Now < _edgeDownUntil) return null;
         try
         {
             byte[] mp3 = await SynthesizeAsync(text, voice, App.Settings.VoiceRate, token);
             LastError = null;
+            VoiceCache.Put(edgeId, text, mp3);
             return mp3;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -159,6 +165,68 @@ public sealed class SpeechService
             _edgeDownUntil = DateTime.Now.AddSeconds(20); // не на 2 минуты: следующая фраза снова пробует основной голос
             App.LogError(new InvalidOperationException("Голос Edge не ответил, говорю голосом Windows", ex));
             return null;
+        }
+    }
+
+    // ---------- кэш коротких фраз ----------
+
+    /// <summary>Чем озвучена фраза: от этого зависит файл в кэше (сменили голос, скорость или модель — новые файлы).</summary>
+    private static string FishIdentity()
+    {
+        AppSettings s = App.Settings;
+        return $"fish|{FishAudioTts.VoiceId(s.FishVoiceId)}|{s.FishModel}|{FishAudioTts.Latency}|{s.VoiceRate}";
+    }
+
+    private static string EdgeIdentity(string voice) => $"edge|{voice}|{App.Settings.VoiceRate}|{Pitch(voice)}";
+
+    /// <summary>Готовый звук уже подготовленной фразы — тем голосом, которым она прозвучала бы сейчас.</summary>
+    private byte[]? CachedPrepared(string prepared)
+    {
+        string voice = App.Settings.VoiceName;
+        if (IsFish(voice))
+        {
+            if (FishAudioTts.Configured && DateTime.Now >= _fishDownUntil) return VoiceCache.Get(FishIdentity(), prepared);
+            voice = FishFallbackVoice;
+        }
+        return VoiceCache.Get(EdgeIdentity(voice), prepared);
+    }
+
+    /// <summary>Фраза уже озвучена и лежит на диске — сыграет мгновенно. null — ещё не готова.</summary>
+    public byte[]? CachedClip(string text) => CachedPrepared(Prepare(text));
+
+    /// <summary>Нейронный голос (или кэш), а если сеть недавно подводила — только кэш, без ожидания таймаутов.</summary>
+    private Task<byte[]?>? AudioFor(string prepared, CancellationToken token) =>
+        CanSynthesize() ? TrySynthesizeAsync(prepared, token)
+        : CachedPrepared(prepared) is { } cached ? Task.FromResult<byte[]?>(cached) : null;
+
+    private bool _precaching;
+
+    /// <summary>
+    /// Заранее озвучить фразы дворецкого («Слушаю, сэр», «Готово, сэр»…), которых ещё нет в кэше.
+    /// Делается один раз на голос; дальше они звучат мгновенно и бесплатно.
+    /// </summary>
+    public async void PrecacheButler()
+    {
+        if (_precaching) return;
+        _precaching = true;
+        try
+        {
+            foreach (string phrase in Butler.CachedPhrases)
+            {
+                string text = Prepare(phrase);
+                if (text.Length == 0 || CachedPrepared(text) != null) continue;
+                if (!CanSynthesize()) break;
+                if (await TrySynthesizeAsync(text, CancellationToken.None) == null) break; // сеть подвела — допишем в другой раз
+                await Task.Delay(300);
+            }
+        }
+        catch (Exception ex)
+        {
+            App.LogError(ex);
+        }
+        finally
+        {
+            _precaching = false;
         }
     }
 
@@ -212,7 +280,7 @@ public sealed class SpeechService
                 if (!sentences.TryRead(out string? raw)) continue;
                 string text = Prepare(raw);
                 if (text.Length == 0) continue;
-                Task<byte[]?>? audio = CanSynthesize() ? TrySynthesizeAsync(text, token) : null;
+                Task<byte[]?>? audio = AudioFor(text, token);
                 return (text, audio);
             }
             return null;

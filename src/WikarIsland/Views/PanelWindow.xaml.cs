@@ -2904,6 +2904,7 @@ public partial class PanelWindow : Window
         VoiceEnabledBox.IsChecked = s.VoiceEnabled;
         VoiceFollowUpBox.IsChecked = s.VoiceFollowUp;
         VoiceAckBox.IsChecked = s.VoiceAcknowledge;
+        VoiceGreetBox.IsChecked = s.VoiceGreet;
         DuckMusicBox.IsChecked = s.DuckMusic;
         DuckOthersBox.IsChecked = s.DuckOtherApps;
         DuckLevelSlider.Value = s.DuckLevel;
@@ -2916,6 +2917,7 @@ public partial class PanelWindow : Window
             App.Settings.VoiceName = id;
             App.Settings.Save();
             LoadFishSettings();
+            if (App.Settings.VoiceGreet) App.Speech.PrecacheButler(); // фразы дворецкого — новым голосом
             if (SpeechService.IsFish(id) && !FishAudioTts.Configured)
                 FishStatus.Text = "Вставьте ключ API и ID голоса ниже и нажмите «Сохранить и выбрать». Пока говорит Брайан.";
         });
@@ -2984,6 +2986,9 @@ public partial class PanelWindow : Window
         bool enable = VoiceEnabledBox.IsChecked == true;
         s.VoiceFollowUp = VoiceFollowUpBox.IsChecked == true;
         s.VoiceAcknowledge = VoiceAckBox.IsChecked == true;
+        bool greet = VoiceGreetBox.IsChecked == true;
+        if (greet && !s.VoiceGreet) App.Speech.PrecacheButler();
+        s.VoiceGreet = greet;
         s.DuckMusic = DuckMusicBox.IsChecked == true;
         s.DuckOtherApps = DuckOthersBox.IsChecked == true;
         DuckOptions.IsEnabled = s.DuckMusic;

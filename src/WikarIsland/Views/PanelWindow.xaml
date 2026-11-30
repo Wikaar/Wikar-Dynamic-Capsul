@@ -1634,6 +1634,12 @@
                                 <TextBlock Text="Как Джарвис: «Есть, сэр», «Сделано»" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                             </StackPanel>
                         </CheckBox>
+                        <CheckBox x:Name="VoiceGreetBox" Style="{StaticResource SetCheck}" Click="Voice_Changed">
+                            <StackPanel>
+                                <TextBlock Text="Отвечать на имя, как дворецкий" TextWrapping="Wrap"/>
+                                <TextBlock Text="Скажите «Капсулка» и помолчите — сразу «Слушаю, сэр». Фразы озвучиваются заранее и звучат без задержки, вместо звонка" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
                         <CheckBox x:Name="DuckMusicBox" Style="{StaticResource SetCheck}" Click="Voice_Changed">
                             <StackPanel>
                                 <TextBlock Text="Приглушать музыку, пока Капсулка слушает и говорит" TextWrapping="Wrap"/>
@@ -1661,7 +1667,7 @@
                             <TextBlock Text="СВОЙ ГОЛОС — FISH AUDIO" Style="{StaticResource SetGroup}"/>
                             <ToggleButton x:Name="Help3" Style="{StaticResource HelpToggle}"/>
                         </StackPanel>
-                        <TextBlock Style="{StaticResource SetHint}" Margin="4,0,4,6" Text="Свой голос с fish.audio: войдите на сайте, создайте ключ на странице API Keys и выберите голос — ID это хвост ссылки на голос (fish.audio/…/m/ID). Модель s2.1-pro-free бесплатная. Если Fish Audio не ответит, Капсулка скажет голосом Брайан, а без интернета — голосом Windows. Используйте голоса, на которые у вас есть права."
+                        <TextBlock Style="{StaticResource SetHint}" Margin="4,0,4,6" Text="Свой голос с fish.audio: войдите на сайте, создайте ключ на странице API Keys и выберите голос — ID это хвост ссылки на голос (fish.audio/…/m/ID). Модель s2.1-pro-free бесплатная. Скорость: «Качество» — около полсекунды до первого звука, «Быстро» — около 0,3 с, «Быстрее всего» — ещё быстрее, но чуть проще звучит. Короткие фразы («Слушаю, сэр», «Готово») один раз озвучиваются и дальше звучат с диска мгновенно и бесплатно. Если Fish Audio не ответит, Капсулка скажет голосом Брайан, а без интернета — голосом Windows. Используйте голоса, на которые у вас есть права."
                                    Visibility="{Binding IsChecked, ElementName=Help3, Converter={StaticResource BoolToVis}}"/>
                         <Border Style="{StaticResource SetCard}">
                             <StackPanel>
@@ -1688,6 +1694,18 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Модель" Style="{StaticResource SetHint}" VerticalAlignment="Center"/>
                             <TextBox x:Name="FishModelBox" Grid.Column="1" Style="{StaticResource SetBox}" FontFamily="Cascadia Mono, Consolas"/>
+                        </Grid>
+                        <Grid Margin="0,4,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="74"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Скорость" Style="{StaticResource SetHint}" VerticalAlignment="Center"/>
+                            <WrapPanel Grid.Column="1">
+                                <RadioButton x:Name="FishLatencyNormal" Content="Качество" GroupName="FishLatency" Style="{StaticResource SetRadio}" Click="FishLatency_Click"/>
+                                <RadioButton x:Name="FishLatencyBalanced" Content="Быстро" GroupName="FishLatency" Style="{StaticResource SetRadio}" Click="FishLatency_Click"/>
+                                <RadioButton x:Name="FishLatencyLow" Content="Быстрее всего" GroupName="FishLatency" Style="{StaticResource SetRadio}" Click="FishLatency_Click"/>
+                            </WrapPanel>
                         </Grid>
                         <WrapPanel Margin="0,6,0,0">
                             <Button Style="{StaticResource SetButton}" Content="Сохранить и выбрать" Click="FishSave_Click"/>

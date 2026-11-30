@@ -803,14 +803,25 @@ public sealed partial class VoiceService : IDisposable
         _deaf = true; // свой голос не слушаем
         _ui.BeginInvoke(async () =>
         {
-            if (State != VoiceState.Off)
+            try
             {
-                Set(VoiceState.Speaking, phrase);
-                await App.Speech.PlayClipAsync(clip);
-                await Task.Delay(200); // хвост собственного голоса в микрофоне
+                if (State != VoiceState.Off)
+                {
+                    Set(VoiceState.Speaking, phrase);
+                    await App.Speech.PlayClipAsync(clip);
+                    await Task.Delay(200); // хвост собственного голоса в микрофоне
+                }
             }
-            ResetRecognizer();
-            _deaf = false;
+            catch (Exception ex)
+            {
+                App.LogError(new InvalidOperationException("Ответ на имя не проигрался", ex));
+            }
+            finally
+            {
+                // что бы ни случилось со звуком — микрофон снова слушает
+                ResetRecognizer();
+                _deaf = false;
+            }
             if (State == VoiceState.Off || !_command) return;
             _followUp = false; // ответили на обращение — слушаем команду даже при музыке
             _commandUntil = DateTime.Now.AddSeconds(8);
@@ -837,6 +848,10 @@ public sealed partial class VoiceService : IDisposable
             {
                 Set(VoiceState.Speaking, phrase);
                 await App.Speech.PlayClipAsync(clip);
+            }
+            catch (Exception ex)
+            {
+                App.LogError(new InvalidOperationException("Ответ на имя не проигрался", ex));
             }
             finally
             {

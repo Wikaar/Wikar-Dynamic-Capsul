@@ -265,6 +265,50 @@ public sealed class AudioService
         return all.Where(x => x.info.ProcessName.Equals(bestProcess, StringComparison.OrdinalIgnoreCase)).ToList();
     }
 
+    // ---------- приглушение музыки, пока Капсулка говорит ----------
+
+    /// <summary>Плееры вне острова: их громкость убавляем на время ответа (игры и Discord не трогаем).</summary>
+    private static readonly string[] PlayerProcesses =
+    {
+        "spotify", "yandexmusic", "vlc", "aimp", "foobar2000", "wmplayer", "music.ui", "microsoft.media.player",
+        "itunes", "applemusic", "deezer", "tidal", "potplayermini64", "potplayermini", "mpc-hc64", "mpc-hc", "mpc-be64",
+        "mpv", "winamp", "musicbee", "groove",
+    };
+
+    /// <summary>Встроенный браузер острова (YouTube Music, видео YouTube) — его звук идёт из своего процесса.</summary>
+    private const string WebViewProcess = "msedgewebview2";
+
+    /// <summary>
+    /// Звуковые сессии, которые можно приглушить: встроенный браузер острова и, если others, браузеры и плееры.
+    /// Свой процесс не трогаем: в нём же звучит голос Капсулки. activeOnly — только те, что сейчас звучат.
+    /// </summary>
+    internal List<(string id, SimpleAudioVolume volume)> DuckableSessions(bool others, bool activeOnly)
+    {
+        var list = new List<(string, SimpleAudioVolume)>();
+        int self = Environment.ProcessId;
+        foreach ((AudioSessionControl s, AppAudio info) in Sessions())
+        {
+            try
+            {
+                if (info.ProcessId == self) continue;
+                if (activeOnly && (int)s.State != 1) continue; // 1 — сейчас звучит
+                string p = info.ProcessName;
+                bool player = p.Equals(WebViewProcess, StringComparison.OrdinalIgnoreCase)
+                    || (others && (BrowserProcesses.Contains(p, StringComparer.OrdinalIgnoreCase)
+                                   || PlayerProcesses.Contains(p, StringComparer.OrdinalIgnoreCase)
+                                   || p.Contains("музык", StringComparison.OrdinalIgnoreCase)    // «Яндекс Музыка»
+                                   || p.Contains("music", StringComparison.OrdinalIgnoreCase)));
+                if (!player) continue;
+                list.Add((s.GetSessionInstanceIdentifier, s.SimpleAudioVolume));
+            }
+            catch
+            {
+                // сессия закрылась
+            }
+        }
+        return list;
+    }
+
     // ---------- COM ----------
 
     [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]

@@ -139,6 +139,9 @@ public sealed class AppSettings
     public double VoiceVolume { get; set; } = 0.9;
     public bool VoiceFollowUp { get; set; } = true;
     public bool VoiceAcknowledge { get; set; } = true; // короткое «Есть, сэр» после команд без ответа
+    public bool DuckMusic { get; set; } = true;       // приглушать музыку, пока Капсулка слушает и говорит
+    public double DuckLevel { get; set; } = 0.25;     // громкость музыки во время ответа (доля от обычной)
+    public bool DuckOtherApps { get; set; } = true;   // и браузеры, Spotify, плееры — не только плеер острова
 
     // Gemini Live — живой голосовой разговор вместо «распознать → ИИ → озвучить»
     public bool LiveEnabled { get; set; }

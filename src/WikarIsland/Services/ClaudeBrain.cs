@@ -251,8 +251,12 @@ public sealed partial class AssistantService
             int index = ev?["index"] is JsonValue iv && iv.TryGetValue(out int ix) ? ix : 0;
             switch (ev?["type"]?.ToString())
             {
-                case "content_block_start" when ev["content_block"]?["type"]?.ToString() == "tool_use":
-                    calls[index] = (ev["content_block"]!["id"]?.ToString() ?? "", ev["content_block"]!["name"]?.ToString() ?? "", new StringBuilder());
+                case "content_block_start":
+                    JsonNode? block = ev["content_block"];
+                    if (block?["type"]?.ToString() != "tool_use") break;
+                    string callId = block["id"]?.ToString() ?? "";
+                    string callName = block["name"]?.ToString() ?? "";
+                    calls[index] = (callId, callName, new StringBuilder());
                     break;
                 case "content_block_delta":
                     JsonNode? delta = ev["delta"];

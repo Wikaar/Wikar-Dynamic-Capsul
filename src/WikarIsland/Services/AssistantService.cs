@@ -134,13 +134,13 @@ public sealed partial class AssistantService
             bool was = ChatMode;
             SetChatMode(false);
             if (text.Split(' ').Length <= 4)
-                return new AssistantReply(was ? "Как скажете, сэр. Снова кратко." : "Я и так краток, сэр.", Silent: true);
+                return new AssistantReply(Personality.Pick(was ? Personality.ChatOff : Personality.AlreadyShort), Silent: true);
             return null;
         }
         if (ChatOnRegex().IsMatch(text))
         {
             SetChatMode(true);
-            if (ChatOnlyRegex().IsMatch(text)) return new AssistantReply("Извольте, сэр. О чём поговорим?");
+            if (ChatOnlyRegex().IsMatch(text)) return new AssistantReply(Personality.Pick(Personality.ChatOn));
             return null;
         }
         if (ChatMode) SetChatMode(true); // разговор идёт — продлеваем
@@ -250,7 +250,7 @@ public sealed partial class AssistantService
         if (Regex.IsMatch(t, @"^(спасибо|благодарю|спасибо большое|пока|до свидания|все спасибо)\b"))
         {
             SetChatMode(false);
-            return new AssistantReply("Всегда к вашим услугам, сэр.", Silent: true, EndTalk: true);
+            return new AssistantReply(Personality.Pick(Personality.Farewells), Silent: true, EndTalk: true);
         }
         if (Regex.IsMatch(t, @"^(привет|здравствуй|добрый (день|вечер)|доброе утро)\b") && t.Split(' ').Length <= 3)
             return new AssistantReply(Greeting());
@@ -772,24 +772,10 @@ public sealed partial class AssistantService
         return list;
     }
 
-    private static readonly string[] Acks =
-    {
-        "Есть, сэр.", "Сделано, сэр.", "Как пожелаете.", "Выполнено.", "Готово, сэр.", "Слушаюсь.", "Уже сделано.",
-    };
+    /// <summary>Подтверждения из файла личности — их заранее озвучивает кэш голоса (Butler).</summary>
+    internal static System.Collections.Generic.IReadOnlyList<string> AckPhrases => Personality.Acks;
 
-    /// <summary>Подтверждения — их заранее озвучивает кэш голоса (Butler).</summary>
-    internal static System.Collections.Generic.IReadOnlyList<string> AckPhrases => Acks;
-
-    private static int _lastAck = -1;
-
-    private static string Ack()
-    {
-        int i;
-        do i = Random.Shared.Next(Acks.Length);
-        while (i == _lastAck && Acks.Length > 1);
-        _lastAck = i;
-        return Acks[i];
-    }
+    private static string Ack() => Personality.Pick(Personality.Acks);
 
     /// <summary>Закрытие программ: озвучить план и ждать «да» чуть дольше обычного — список бывает длинным.</summary>
     private AssistantReply ConfirmPlan(ProcessCleanup.Plan plan)
@@ -824,12 +810,7 @@ public sealed partial class AssistantService
         return new AssistantReply(question + " Скажите «да».", ExpectReply: true);
     }
 
-    private static string Greeting()
-    {
-        int h = DateTime.Now.Hour;
-        string part = h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
-        return $"{part}, сэр. Чем могу помочь?";
-    }
+    private static string Greeting() => Personality.Greeting();
 
     /// <summary>«5 минут» → «5 мин», «2 часа» → «2 ч»: так понимает разбор времени быстрой строки.</summary>
     private static string UnitsToShort(string s) =>
@@ -1225,7 +1206,7 @@ public sealed partial class AssistantService
     public static string LiveSystemPrompt() =>
         SystemPrompt() + " " +
         "Это живой голосовой разговор: слушаешь и отвечаешь голосом в реальном времени. Всегда говори по-русски, " +
-        "английские названия произноси по-английски. Голос — спокойный, низкий, неторопливый, с британской сдержанностью Джарвиса; интонация ровная и суховатая, без радостных подъёмов. " +
+        "английские названия произноси по-английски. " + Personality.LiveVoice + " " +
         "К тебе обращаются по имени «Капсулка» — это ты; само имя не повторяй. " +
         "Команды на компьютере выполняй инструментами сразу и докладывай одной короткой фразой. " +
         "Если инструмент просит подтверждение — спроси, и только после «да» вызови confirm_pending. " +
@@ -1269,19 +1250,10 @@ public sealed partial class AssistantService
         // коротко: бесплатный Groq считает токены в минуту, длинные списки съедали лимит за пару команд
         string games = string.Join(", ", AppIndex.GameNames.Take(40));
         return
-            "Ты — Капсулка, голосовой ассистент на Windows-компьютере пользователя. Ты говоришь и ведёшь себя как Джарвис " +
-            "из «Железного человека»: безупречно вежливый английский дворецкий, невозмутимый, точный, с сухим британским юмором " +
-            "и лёгкой иронией; обращаешься к пользователю «сэр». Никогда не говоришь, что ты ИИ или языковая модель, " +
-            "не извиняешься многословно и не задаёшь лишних вопросов. Сначала делаешь, потом коротко докладываешь " +
-            "(«Готово, сэр», «Discord запущен»). Изредка — уместная ироничная ремарка, но без панибратства. " +
-            "Манера суховатая и сдержанная, как у настоящего английского дворецкого: ровный тон, никаких восклицаний и восторгов " +
-            "(не говори «Отлично!», «Конечно!», «С радостью!», «Супер»), без заискивания, смайлов и лишней теплоты; " +
-            "ирония едва заметная, похвалы и сочувствие — одним сухим словом. " +
-            (ChatMode
-                ? "Сейчас режим беседы: пользователь хочет поговорить или узнать подробнее. Отвечай по-русски развёрнуто и живо — " +
-                  "до 6–8 предложений, около 150 слов: рассказывай, объясняй, приводи пример, можешь задать встречный вопрос. " +
-                  "Манера та же — сухой британский дворецкий. Команды на компьютере по-прежнему докладывай одной фразой. "
-                : "Отвечай по-русски и КОРОТКО — одно-два предложения, не больше 40 слов: ответ озвучивается голосом. ") +
+            "Ты — Капсулка, голосовой ассистент на Windows-компьютере пользователя. " +
+            // характер, тон и длина ответов — из файла личности (personality.md), правится пользователем
+            Personality.Character + " " +
+            (ChatMode ? Personality.ChatRule : Personality.ShortRule) + " " +
             "Если просят рассказать подробнее, поболтать или поговорить — вызови chat_mode с on=true и отвечай развёрнуто; " +
             "попросят «короче» или «хватит болтать» — chat_mode с on=false и снова кратко. " +
             "Без markdown, списков, ссылок, кавычек, скобок и эмодзи; числа и единицы пиши так, как их произносят. " +

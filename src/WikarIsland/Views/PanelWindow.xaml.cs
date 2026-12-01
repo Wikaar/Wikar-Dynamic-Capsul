@@ -2949,24 +2949,33 @@ public partial class PanelWindow : Window
                 {
                     AiUrlBox.Text = preset.BaseUrl;
                     AiModelBox.Text = preset.Model;
+                    // у Claude для беседы — Sonnet: умнее и разговорчивее; у остальных — та же модель
+                    AiChatModelBox.Text = preset.Key == "claude" ? "claude-sonnet-5-5" : "";
                 }
-                AiGetKeyButton.Visibility = preset.KeyUrl.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-                AiGetKeyButton.Content = preset.Key == "ollama" ? "Скачать Ollama" : "Получить бесплатный ключ";
+                SetAiKeyButton(preset);
             };
             AiPresetsPanel.Children.Add(radio);
         }
         AiUrlBox.Text = s.AiBaseUrl;
         AiModelBox.Text = s.AiModel;
+        AiChatModelBox.Text = s.AiChatModel;
         AiKeyBox.Password = s.AiKey;
         GroqKeyBox.Password = s.GroqKey;
-        MistralBackupBox.IsChecked = s.MistralBackup;
-        MistralModelBox.Text = s.MistralModel;
-        MistralChatModelBox.Text = s.MistralChatModel;
-        MistralKeyBox.Password = s.MistralKey;
-        AiPreset current = AssistantService.Preset;
-        AiGetKeyButton.Visibility = current.KeyUrl.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        AiGetKeyButton.Content = current.Key == "ollama" ? "Скачать Ollama" : "Получить бесплатный ключ";
+        BackupBox.IsChecked = s.GroqBackup;
+        BackupModelBox.Text = s.GroqBackupModel;
+        SetAiKeyButton(AssistantService.Preset);
         UpdateVoiceStatus();
+    }
+
+    private void SetAiKeyButton(AiPreset preset)
+    {
+        AiGetKeyButton.Visibility = preset.KeyUrl.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AiGetKeyButton.Content = preset.Key switch
+        {
+            "ollama" => "Скачать Ollama",
+            "claude" => "Получить ключ",
+            _ => "Получить бесплатный ключ",
+        };
     }
 
     public void UpdateVoiceStatus()
@@ -3055,25 +3064,21 @@ public partial class PanelWindow : Window
 
     private void GroqGetKey_Click(object sender, RoutedEventArgs e) => ShellHelper.Open("https://console.groq.com/keys");
 
-    private void MistralBackup_Changed(object sender, RoutedEventArgs e)
+    private void Backup_Changed(object sender, RoutedEventArgs e)
     {
-        App.Settings.MistralBackup = MistralBackupBox.IsChecked == true;
+        App.Settings.GroqBackup = BackupBox.IsChecked == true;
         App.Settings.Save();
     }
 
-    private void MistralGetKey_Click(object sender, RoutedEventArgs e) => ShellHelper.Open(AssistantService.MistralKeyUrl);
-
-    private async void MistralTest_Click(object sender, RoutedEventArgs e)
+    private async void BackupTest_Click(object sender, RoutedEventArgs e)
     {
         AppSettings s = App.Settings;
-        s.MistralBackup = MistralBackupBox.IsChecked == true;
-        s.MistralModel = MistralModelBox.Text.Trim().Length > 0 ? MistralModelBox.Text.Trim() : "mistral-small-latest";
-        s.MistralChatModel = MistralChatModelBox.Text.Trim();
-        s.MistralKey = MistralKeyBox.Password;
+        s.GroqBackup = BackupBox.IsChecked == true;
+        s.GroqBackupModel = BackupModelBox.Text.Trim().Length > 0 ? BackupModelBox.Text.Trim() : "openai/gpt-oss-120b";
         s.Save();
-        MistralModelBox.Text = s.MistralModel;
-        MistralStatus.Text = "Проверяю…";
-        MistralStatus.Text = await AssistantService.TestMistralAsync();
+        BackupModelBox.Text = s.GroqBackupModel;
+        BackupStatus.Text = "Проверяю…";
+        BackupStatus.Text = await AssistantService.TestBackupAsync();
     }
 
     private async void AiTest_Click(object sender, RoutedEventArgs e)
@@ -3081,6 +3086,7 @@ public partial class PanelWindow : Window
         AppSettings s = App.Settings;
         s.AiBaseUrl = AiUrlBox.Text.Trim();
         s.AiModel = AiModelBox.Text.Trim();
+        s.AiChatModel = AiChatModelBox.Text.Trim();
         s.AiKey = AiKeyBox.Password;
         // ключ Groq от «мозга» годится и для слуха
         if (s.GroqKey.Length == 0 && s.AiBaseUrl.Contains("groq.com", StringComparison.OrdinalIgnoreCase) && s.AiKey.Length > 0)

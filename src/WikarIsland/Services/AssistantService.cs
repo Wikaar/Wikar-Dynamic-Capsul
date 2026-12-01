@@ -1130,6 +1130,8 @@ public sealed partial class AssistantService
         "radio" => await RadioVoice.ToolAsync(args["action"]?.ToString() ?? "play", args["query"]?.ToString()),
         "program_files" => await ProgramFilesToolAsync(args),
         "add_task" => await AddTaskToolAsync(args),
+        "write_document" => OfficeDocs.Write(args["title"]?.ToString() ?? "", args["text"]?.ToString() ?? ""),
+        "document" => await OfficeDocs.ActionAsync(args["action"]?.ToString() ?? "open"),
         _ => RunTool(name, args),
     };
 
@@ -1216,7 +1218,8 @@ public sealed partial class AssistantService
     /// <summary>Выполнить инструмент по просьбе Gemini Live (в потоке интерфейса); музыка — с ожиданием и проверкой.</summary>
     public async Task<string> RunLiveToolAsync(string name, JsonObject args)
     {
-        string result = name is "play_music" or "open_app" or "find_files" or "program_files" or "youtube" or "radio" ? await RunToolAsync(name, args) : RunLiveTool(name, args);
+        string result = name is "play_music" or "open_app" or "find_files" or "program_files" or "youtube" or "radio" or "write_document" or "document"
+            ? await RunToolAsync(name, args) : RunLiveTool(name, args);
         App.LogVoice($"  Live → {name}({args.ToJsonString()}) = {result[..Math.Min(result.Length, 300)]}");
         return result;
     }
@@ -1436,6 +1439,12 @@ public sealed partial class AssistantService
             Fn("tasks", "Список невыполненных Google Задач пользователя.", new JsonObject()),
             Fn("add_task", "Добавить задачу в Google Задачи.", new JsonObject { ["title"] = Str("Текст задачи"), ["due"] = Enum("Срок", "none", "today", "tomorrow") }, "title"),
             Fn("now_playing", "Что сейчас играет.", new JsonObject()),
+            Fn("write_document", "Написать документ (письмо, записку, заявление, текст) и открыть его в офисе — на «открой офис/ворд и напиши…», «составь письмо…». " +
+                "Весь текст пишешь сам, на языке, который просили, с оформлением этой страны (дата, обращение, вежливые формулы, подпись). " +
+                "Неизвестное (имена, даты) не выдумывай — пропуск в квадратных скобках: [Name des Kindes]. Подпись — имя пользователя, если известно. open_app для офиса не нужен.",
+                new JsonObject { ["title"] = Str("Короткое название по-русски, для имени файла"), ["text"] = Str("Полный текст; строки через \\n, пустая строка — отступ") }, "title", "text"),
+            Fn("document", "Последний документ Капсулы: print — распечатать, pdf — сохранить в PDF, open — открыть, folder — показать папку.",
+                new JsonObject { ["action"] = Enum("Действие", "print", "pdf", "open", "folder") }, "action"),
         };
     }
 
@@ -1912,6 +1921,14 @@ public sealed partial class AssistantService
         }
     }
 
+    /// <summary>Просят написать документ — текст целиком идёт в write_document, обычных 400 токенов на письмо не хватит.</summary>
+    private static bool WantsDocument(JsonArray messages)
+    {
+        string? last = messages.LastOrDefault(m => m?["role"]?.ToString() == "user")?["content"]?.ToString();
+        return last != null && Regex.IsMatch(last.ToLowerInvariant(),
+            @"\b(напиши|составь|подготовь|оформи|сделай)\b.*\b(письм|записк|заявлени|документ|объяснительн|текст|резюме|поздравлени|приглашени)|\b(офис|ворд|word|libreoffice|openoffice)\b");
+    }
+
     private static async Task<JsonObject> SendAsync(Brain brain, JsonArray messages, bool tools, int attempt, Action<string>? onContent)
     {
         string model = brain.Model;
@@ -1929,7 +1946,8 @@ public sealed partial class AssistantService
             ["messages"] = mistral ? ForMistral(messages) : messages.DeepClone(),
             ["temperature"] = 0.6,
             // Groq засчитывает max_tokens в лимит токенов в минуту; в режиме беседы ответы длиннее
-            ["max_tokens"] = ChatMode ? (effort != null ? 1400 : 1000) : effort != null ? 600 : 400,
+            ["max_tokens"] = WantsDocument(messages) ? 2000
+                : ChatMode ? (effort != null ? 1400 : 1000) : effort != null ? 600 : 400,
         };
         if (effort != null)
         {

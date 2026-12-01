@@ -32,6 +32,7 @@ public partial class App : Application
     public static ReminderService Reminders { get; private set; } = null!;
     public static GameService Game { get; private set; } = null!;
     public static DownloadService Downloads { get; private set; } = null!;
+    public static WatchService Watch { get; } = new();
     public static SpeechService Speech { get; private set; } = null!;
     public static VoiceService Voice { get; private set; } = null!;
     public static AudioDucker Ducker { get; private set; } = null!;
@@ -382,6 +383,7 @@ public partial class App : Application
             else Pill.ShowNotification(item);
         };
         Safe("загрузки", Downloads.Start);
+        Safe("слежение", Watch.Start); // Claude закончил, загрузки, утренняя сводка — сама
         Voice.Changed += () =>
         {
             Pill.UpdateVoice();

@@ -750,7 +750,7 @@ public sealed partial class VoiceService : IDisposable
                     Problem = $"Gemini Live не ответил — {(int)off.TotalMinutes} минут работаю в обычном режиме.";
                     Changed?.Invoke();
                 }
-                // без объявлений: сразу выполняем следующим мозгом (Groq / Mistral)
+                // без объявлений: сразу выполняем следующим мозгом (основной / запасной Groq)
                 Dispatch(command);
             });
         });

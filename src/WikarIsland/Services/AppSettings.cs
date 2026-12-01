@@ -273,18 +273,11 @@ public sealed class AppSettings
     public string AiBaseUrl { get; set; } = "https://api.groq.com/openai/v1";
     public string AiModel { get; set; } = "llama-3.3-70b-versatile";
 
-    // запасной мозг: Mistral (бесплатно ~1 млрд токенов в месяц) — когда основной упёрся в лимит или недоступен
-    public bool MistralBackup { get; set; } = true;
-    public string MistralModel { get; set; } = "mistral-small-latest";
-    public string MistralChatModel { get; set; } = "mistral-medium-latest"; // режим беседы
-    public string MistralKeyProtected { get; set; } = "";
+    public string AiChatModel { get; set; } = ""; // режим беседы; пусто — та же модель, что AiModel
 
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string MistralKey
-    {
-        get => Unprotect(MistralKeyProtected);
-        set => MistralKeyProtected = Protect(value);
-    }
+    // запасной мозг: Groq (бесплатно) с ключом из «Слуха» — когда основной упёрся в лимит, баланс или недоступен
+    public bool GroqBackup { get; set; } = true;
+    public string GroqBackupModel { get; set; } = "openai/gpt-oss-120b";
 
     /// <summary>Ключ API, зашифрованный DPAPI текущего пользователя.</summary>
     public string AiKeyProtected { get; set; } = "";

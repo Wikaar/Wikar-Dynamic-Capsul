@@ -35,7 +35,7 @@ public sealed partial class AssistantService
     {
         new("groq", "Groq (бесплатно, быстро)", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "https://console.groq.com/keys"),
         new("gemini", "Google Gemini (бесплатный ключ)", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.8-flash", "https://aistudio.google.com/apikey"),
-        new("mistral", "Mistral (бесплатно, большой лимит)", MistralUrl, "mistral-small-latest", MistralKeyUrl),
+        new("claude", "Claude (платно, умнее)", ClaudeUrl, "claude-haiku-5-5", "https://platform.claude.com/settings/keys"),
         new("openrouter", "OpenRouter (бесплатные модели)", "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free", "https://openrouter.ai/keys"),
         new("ollama", "Ollama (на этом ПК, без ключа)", "http://localhost:11434/v1", "qwen2.5:7b", "https://ollama.com/download"),
         new("custom", "Свой адрес (OpenAI-совместимый)", "", "", ""),
@@ -97,7 +97,7 @@ public sealed partial class AssistantService
     private DateTime _lastTalk;
 
     public static AiPreset Preset => Presets.FirstOrDefault(p => p.Key == App.Settings.AiPreset) ?? Presets[0];
-    public static bool AiConfigured => MainConfigured || MistralBackupReady;
+    public static bool AiConfigured => MainConfigured || BackupReady;
 
     /// <summary>Основной мозг настроен (адрес, модель и ключ).</summary>
     private static bool MainConfigured => App.Settings.AiBaseUrl.Length > 0 && App.Settings.AiModel.Length > 0
@@ -1856,54 +1856,55 @@ public sealed partial class AssistantService
 
     private const string FallbackGroqModel = "openai/gpt-oss-20b";
 
-    // ---------- запасной мозг: Mistral ----------
+    // ---------- запасной мозг: Groq ----------
 
-    private const string MistralUrl = "https://api.mistral.ai/v1";
-    public const string MistralKeyUrl = "https://console.mistral.ai/api-keys";
+    private const string GroqUrl = "https://api.groq.com/openai/v1";
 
-    /// <summary>Пока не наступит это время, основной мозг «отдыхает» (упёрся в лимит) — сразу идём в Mistral.</summary>
+    /// <summary>Пока не наступит это время, основной мозг «отдыхает» (упёрся в лимит) — сразу идём в запасной.</summary>
     private static DateTime _mainRestUntil = DateTime.MinValue;
 
-    private static bool MainIsMistral => App.Settings.AiBaseUrl.Contains("mistral.ai", StringComparison.OrdinalIgnoreCase);
+    private static bool MainIsGroq => App.Settings.AiBaseUrl.Contains("groq.com", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Запасной Mistral включён, ключ есть и основной мозг — не сам Mistral.</summary>
-    private static bool MistralBackupReady => App.Settings.MistralBackup && App.Settings.MistralKey.Length > 0 && !MainIsMistral;
+    /// <summary>Запасной Groq включён, ключ Groq есть и основной мозг — не сам Groq.</summary>
+    private static bool BackupReady => App.Settings.GroqBackup && App.Settings.GroqKey.Length > 0 && !MainIsGroq;
 
-    /// <summary>Ключ основного мозга: для Gemini и Mistral подхватываем ключ из их собственных полей, если в поле ИИ пусто/чужой.</summary>
+    /// <summary>Ключ основного мозга: для Gemini подхватываем ключ Gemini Live, для Groq — ключ «Слуха», если в поле ИИ пусто.</summary>
     private static string MainKey =>
         App.Settings.AiPreset == "gemini" && App.Settings.GeminiKey.Length > 0 ? App.Settings.GeminiKey
-        : MainIsMistral && App.Settings.AiKey.Length == 0 ? App.Settings.MistralKey
+        : MainIsGroq && App.Settings.AiKey.Length == 0 ? App.Settings.GroqKey
         : App.Settings.AiKey;
 
     private sealed record Brain(string Name, string BaseUrl, string Key, string Model);
 
     private static Brain MainBrain(string? modelOverride) =>
-        new(Preset.Name, App.Settings.AiBaseUrl, MainKey, modelOverride ?? App.Settings.AiModel);
+        new(Preset.Name, App.Settings.AiBaseUrl, MainKey, modelOverride
+            ?? (ChatMode && App.Settings.AiChatModel.Length > 0 ? App.Settings.AiChatModel : App.Settings.AiModel));
 
-    private static Brain MistralBrain() => new("Mistral", MistralUrl, App.Settings.MistralKey,
-        ChatMode && App.Settings.MistralChatModel.Length > 0 ? App.Settings.MistralChatModel
-        : App.Settings.MistralModel.Length > 0 ? App.Settings.MistralModel : "mistral-small-latest");
+    private static Brain BackupBrain() => new("Groq", GroqUrl, App.Settings.GroqKey,
+        App.Settings.GroqBackupModel.Length > 0 ? App.Settings.GroqBackupModel : "openai/gpt-oss-120b");
 
     /// <summary>Сбой, при котором есть смысл спросить запасной мозг: лимит, ошибка сервера, нет связи, таймаут.</summary>
     private static bool IsOutage(Exception ex) => ex switch
     {
         HttpRequestException { StatusCode: null } => true,
         HttpRequestException h => h.StatusCode is System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.PaymentRequired
-                                  || (int)h.StatusCode >= 500,
+                                  || (int)h.StatusCode >= 500
+                                  // у Claude кончился баланс — 400 «credit balance is too low»
+                                  || h.Message.Contains("credit balance", StringComparison.OrdinalIgnoreCase),
         TaskCanceledException => true,
         _ => false,
     };
 
     /// <summary>
-    /// Вопрос к ИИ: основной мозг, а если он упёрся в лимит или недоступен — запасной Mistral.
+    /// Вопрос к ИИ: основной мозг, а если он упёрся в лимит или недоступен — запасной Groq.
     /// После лимита основной мозг минуту отдыхает, чтобы не терять время на заведомый отказ.
     /// </summary>
     private static async Task<JsonObject> CompleteAsync(JsonArray messages, bool tools, string? modelOverride = null, int attempt = 0,
         Action<string>? onContent = null)
     {
-        if (MistralBackupReady && (!MainConfigured || DateTime.Now < _mainRestUntil))
-            return await SendAsync(MistralBrain(), messages, tools, attempt, onContent);
-        if (!MistralBackupReady) return await SendAsync(MainBrain(modelOverride), messages, tools, attempt, onContent);
+        if (BackupReady && (!MainConfigured || DateTime.Now < _mainRestUntil))
+            return await SendAsync(BackupBrain(), messages, tools, attempt, onContent);
+        if (!BackupReady) return await SendAsync(MainBrain(modelOverride), messages, tools, attempt, onContent);
 
         // если основной уже начал говорить и оборвался — второй раз ту же фразу не начинаем
         bool started = false;
@@ -1916,8 +1917,8 @@ public sealed partial class AssistantService
         {
             bool limit = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests };
             _mainRestUntil = DateTime.Now.AddSeconds(limit ? 60 : 20);
-            App.LogVoice($"  {Preset.Name} недоступен ({(ex is HttpRequestException { StatusCode: { } c } ? (int)c : ex.GetType().Name)}) — спрашиваю запасной Mistral");
-            return await SendAsync(MistralBrain(), messages, tools, attempt, onContent);
+            App.LogVoice($"  {Preset.Name} недоступен ({(ex is HttpRequestException { StatusCode: { } c } ? (int)c : ex.GetType().Name)}) — спрашиваю запасной Groq");
+            return await SendAsync(BackupBrain(), messages, tools, attempt, onContent);
         }
     }
 
@@ -1933,17 +1934,16 @@ public sealed partial class AssistantService
     {
         string model = brain.Model;
         bool groq = brain.BaseUrl.Contains("groq.com", StringComparison.OrdinalIgnoreCase);
-        bool mistral = brain.BaseUrl.Contains("mistral.ai", StringComparison.OrdinalIgnoreCase);
+        if (IsClaude(brain)) return await SendClaudeAsync(brain, messages, tools, onContent);
         // рассуждающие модели тратят токены на размышления: просим думать по минимуму, иначе голосовой ответ ждёт секундами
-        string? effort = mistral ? null
-            : model.Contains("gpt-oss", StringComparison.OrdinalIgnoreCase) ? "low"
+        string? effort = model.Contains("gpt-oss", StringComparison.OrdinalIgnoreCase) ? "low"
             : groq && model.Contains("qwen3", StringComparison.OrdinalIgnoreCase) ? "none"
             : model.Contains("gemini", StringComparison.OrdinalIgnoreCase) ? "low"
             : null;
         var body = new JsonObject
         {
             ["model"] = model,
-            ["messages"] = mistral ? ForMistral(messages) : messages.DeepClone(),
+            ["messages"] = messages.DeepClone(),
             ["temperature"] = 0.6,
             // Groq засчитывает max_tokens в лимит токенов в минуту; в режиме беседы ответы длиннее
             ["max_tokens"] = WantsDocument(messages) ? 2000
@@ -1966,11 +1966,8 @@ public sealed partial class AssistantService
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
         };
         if (brain.Key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", brain.Key);
-        if (!mistral)
-        {
-            request.Headers.Add("HTTP-Referer", "https://github.com/Wikaar/Wikar-Dynamic-Capsul"); // OpenRouter просит
-            request.Headers.Add("X-Title", "Wikar Dynamic Capsul");
-        }
+        request.Headers.Add("HTTP-Referer", "https://github.com/Wikaar/Wikar-Dynamic-Capsul"); // OpenRouter просит
+        request.Headers.Add("X-Title", "Wikar Dynamic Capsul");
 
         using HttpResponseMessage response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         if (response.IsSuccessStatusCode && onContent != null) return await ReadStreamAsync(response, onContent);
@@ -1981,8 +1978,6 @@ public sealed partial class AssistantService
             Match wait = Regex.Match(json, @"try again in ([\d.]+)(ms|s)");
             double seconds = wait.Success && double.TryParse(wait.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
                 ? (wait.Groups[2].Value == "ms" ? v / 1000 : v) : 99;
-            // у Mistral лимит — 1 запрос в секунду: просто подождать чуть-чуть
-            if (mistral) seconds = Math.Min(seconds, 1.2);
             if (seconds <= 3)
             {
                 await Task.Delay(TimeSpan.FromSeconds(seconds + 0.2));
@@ -1998,55 +1993,6 @@ public sealed partial class AssistantService
         }
         JsonNode? root = JsonNode.Parse(json);
         return root?["choices"]?[0]?["message"] as JsonObject ?? new JsonObject { ["content"] = "" };
-    }
-
-    /// <summary>
-    /// Mistral строже других: id вызова инструмента — ровно 9 латинских букв/цифр, у ответа инструмента нужно имя,
-    /// пустой текст ассистента — строкой. Разговор мог начаться у другого мозга, поэтому переписываем историю.
-    /// </summary>
-    private static JsonArray ForMistral(JsonArray messages)
-    {
-        var copy = (JsonArray)messages.DeepClone();
-        var ids = new Dictionary<string, string>();
-        var names = new Dictionary<string, string>();
-        string Fix(string id)
-        {
-            if (Regex.IsMatch(id, "^[A-Za-z0-9]{9}$")) return id;
-            if (ids.TryGetValue(id, out string? done)) return done;
-            const string abc = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-            uint h = 2166136261;
-            foreach (char ch in id + ids.Count) h = (h ^ ch) * 16777619;
-            var sb = new StringBuilder();
-            for (int i = 0; i < 9; i++)
-            {
-                sb.Append(abc[(int)(h % (uint)abc.Length)]);
-                h = h * 1103515245 + 12345;
-            }
-            return ids[id] = sb.ToString();
-        }
-        foreach (JsonNode? node in copy)
-        {
-            if (node is not JsonObject m) continue;
-            string role = m["role"]?.ToString() ?? "";
-            if (role == "assistant" && m["tool_calls"] is JsonArray calls)
-            {
-                if (m["content"] == null) m["content"] = "";
-                foreach (JsonNode? c in calls)
-                {
-                    if (c is not JsonObject call) continue;
-                    string fixedId = Fix(call["id"]?.ToString() ?? "");
-                    call["id"] = fixedId;
-                    names[fixedId] = call["function"]?["name"]?.ToString() ?? "";
-                }
-            }
-            else if (role == "tool")
-            {
-                string fixedId = Fix(m["tool_call_id"]?.ToString() ?? "");
-                m["tool_call_id"] = fixedId;
-                if (m["name"] == null && names.TryGetValue(fixedId, out string? n)) m["name"] = n;
-            }
-        }
-        return copy;
     }
 
     /// <summary>Server-Sent Events от OpenAI-совместимого API: собираем текст (отдавая его по кусочкам) и вызовы инструментов.</summary>
@@ -2133,10 +2079,10 @@ public sealed partial class AssistantService
         }
     }
 
-    /// <summary>Кнопка «Проверить» у запасного Mistral.</summary>
-    public static async Task<string> TestMistralAsync()
+    /// <summary>Кнопка «Проверить» у запасного Groq.</summary>
+    public static async Task<string> TestBackupAsync()
     {
-        if (App.Settings.MistralKey.Length == 0) return "Вставьте ключ Mistral.";
+        if (App.Settings.GroqKey.Length == 0) return "Нет ключа Groq — вставьте его в разделе «Голосовой помощник» → Слух.";
         try
         {
             var messages = new JsonArray
@@ -2144,7 +2090,7 @@ public sealed partial class AssistantService
                 new JsonObject { ["role"] = "system", ["content"] = "Отвечай по-русски одним коротким предложением." },
                 new JsonObject { ["role"] = "user", ["content"] = "Скажи, что связь установлена." },
             };
-            JsonObject m = await SendAsync(MistralBrain(), messages, tools: false, attempt: 0, onContent: null);
+            JsonObject m = await SendAsync(BackupBrain(), messages, tools: false, attempt: 0, onContent: null);
             return "Работает: " + (m["content"]?.ToString().Trim() ?? "");
         }
         catch (HttpRequestException ex)

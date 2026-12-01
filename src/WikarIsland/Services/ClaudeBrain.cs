@@ -10,6 +10,10 @@ using System.Threading.Tasks;
 
 namespace WikarIsland.Services;
 
+/// <summary>Расход одного ответа Claude: токены (вход без кэша, выход, чтение и запись кэша) и заголовки лимитов.</summary>
+public sealed record ClaudeCallUsage(string Model, long Input, long Output, long CacheRead, long CacheWrite5m, long CacheWrite1h,
+    IReadOnlyDictionary<string, string> RateLimits, int WebSearches = 0);
+
 /// <summary>
 /// Claude через родной Messages API (а не OpenAI-совместимый слой): только так работает кэш промпта
 /// и можно выключить размышления, чтобы голосовой ответ не ждал. Снаружи всё выглядит как у остальных мозгов:
@@ -18,6 +22,50 @@ namespace WikarIsland.Services;
 public sealed partial class AssistantService
 {
     private const string ClaudeUrl = "https://api.anthropic.com/v1";
+
+    /// <summary>После каждого ответа Claude — сколько он стоил в токенах (для счётчика расхода). Может прийти не из UI-потока.</summary>
+    public static event Action<ClaudeCallUsage>? ClaudeUsage;
+
+    /// <summary>Заголовки anthropic-ratelimit-*: остаток запросов и токенов в минуту, время сброса.</summary>
+    private static Dictionary<string, string> RateLimitHeaders(HttpResponseMessage response)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var h in response.Headers)
+            if (h.Key.StartsWith("anthropic-ratelimit-", StringComparison.OrdinalIgnoreCase))
+                map[h.Key["anthropic-ratelimit-".Length..].ToLowerInvariant()] = string.Join(",", h.Value);
+        return map;
+    }
+
+    private static long Num(JsonNode? n) => n is JsonValue v && v.TryGetValue(out long x) ? x : 0;
+
+    /// <summary>Объект usage из ответа (или из message_start / message_delta в потоке) — в общий счёт.</summary>
+    private static void AddUsage(JsonNode? usage, ref long input, ref long output, ref long read, ref long w5, ref long w1)
+    {
+        if (usage == null) return;
+        if (usage["input_tokens"] != null) input = Num(usage["input_tokens"]);
+        if (usage["output_tokens"] != null) output = Num(usage["output_tokens"]); // в потоке — накопительно
+        if (usage["cache_read_input_tokens"] != null) read = Num(usage["cache_read_input_tokens"]);
+        if (usage["cache_creation"] is JsonObject cc)
+        {
+            w5 = Num(cc["ephemeral_5m_input_tokens"]);
+            w1 = Num(cc["ephemeral_1h_input_tokens"]);
+        }
+        else if (usage["cache_creation_input_tokens"] != null) w5 = Num(usage["cache_creation_input_tokens"]);
+    }
+
+    private static void ReportUsage(string model, long input, long output, long read, long w5, long w1, Dictionary<string, string> limits,
+        int searches = 0)
+    {
+        if (input + output + read + w5 + w1 + searches == 0) return;
+        try
+        {
+            ClaudeUsage?.Invoke(new ClaudeCallUsage(model, input, output, read, w5, w1, limits, searches));
+        }
+        catch (Exception ex)
+        {
+            App.LogError(ex); // счётчик не должен ломать ответ
+        }
+    }
 
     private static bool IsClaude(Brain brain) => brain.BaseUrl.Contains("anthropic.com", StringComparison.OrdinalIgnoreCase);
 
@@ -62,14 +110,18 @@ public sealed partial class AssistantService
         request.Headers.Add("anthropic-version", "2023-06-01");
 
         using HttpResponseMessage response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-        if (response.IsSuccessStatusCode && onContent != null) return await ReadClaudeStreamAsync(response, onContent);
+        if (response.IsSuccessStatusCode && onContent != null) return await ReadClaudeStreamAsync(response, onContent, model);
         string json = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode)
         {
             App.LogError(new InvalidOperationException($"ИИ ({brain.Name}) ответил {(int)response.StatusCode}: {json[..Math.Min(json.Length, 500)]}"));
             throw new HttpRequestException(ClaudeError(json), null, response.StatusCode);
         }
-        return FromClaudeContent(JsonNode.Parse(json)?["content"] as JsonArray);
+        JsonNode? root = JsonNode.Parse(json);
+        long input = 0, output = 0, read = 0, w5 = 0, w1 = 0;
+        AddUsage(root?["usage"], ref input, ref output, ref read, ref w5, ref w1);
+        ReportUsage(root?["model"]?.ToString() ?? model, input, output, read, w5, w1, RateLimitHeaders(response));
+        return FromClaudeContent(root?["content"] as JsonArray);
     }
 
     /// <summary>Понятный текст ошибки Claude: «credit balance is too low…», «invalid x-api-key»…</summary>
@@ -229,8 +281,10 @@ public sealed partial class AssistantService
     };
 
     /// <summary>Поток Claude (SSE): текст отдаём по кусочкам сразу в голос, вызовы инструментов собираем целиком.</summary>
-    private static async Task<JsonObject> ReadClaudeStreamAsync(HttpResponseMessage response, Action<string> onContent)
+    private static async Task<JsonObject> ReadClaudeStreamAsync(HttpResponseMessage response, Action<string> onContent, string model)
     {
+        long input = 0, output = 0, read = 0, w5 = 0, w1 = 0;
+        Dictionary<string, string> limits = RateLimitHeaders(response);
         var content = new StringBuilder();
         var calls = new SortedDictionary<int, (string id, string name, StringBuilder args)>();
         using var reader = new System.IO.StreamReader(await response.Content.ReadAsStreamAsync());
@@ -251,6 +305,13 @@ public sealed partial class AssistantService
             int index = ev?["index"] is JsonValue iv && iv.TryGetValue(out int ix) ? ix : 0;
             switch (ev?["type"]?.ToString())
             {
+                case "message_start":
+                    AddUsage(ev["message"]?["usage"], ref input, ref output, ref read, ref w5, ref w1);
+                    if (ev["message"]?["model"]?.ToString() is { Length: > 0 } m) model = m;
+                    break;
+                case "message_delta":
+                    AddUsage(ev["usage"], ref input, ref output, ref read, ref w5, ref w1);
+                    break;
                 case "content_block_start":
                     JsonNode? block = ev["content_block"];
                     if (block?["type"]?.ToString() != "tool_use") break;
@@ -276,6 +337,7 @@ public sealed partial class AssistantService
                     break;
             }
         }
+        ReportUsage(model, input, output, read, w5, w1, limits);
         var message = new JsonObject { ["content"] = content.ToString() };
         if (calls.Count > 0)
             message["tool_calls"] = new JsonArray(calls.Values.Select(c => (JsonNode)ToolCall(c.id, c.name, c.args.ToString())).ToArray());

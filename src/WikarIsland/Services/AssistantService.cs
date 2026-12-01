@@ -1131,6 +1131,7 @@ public sealed partial class AssistantService
         "program_files" => await ProgramFilesToolAsync(args),
         "add_task" => await AddTaskToolAsync(args),
         "research" => StartResearch(args),
+        "news" => await NewsToolAsync(args),
         "write_document" => OfficeDocs.Write(args["title"]?.ToString() ?? "", args["text"]?.ToString() ?? ""),
         "document" => await OfficeDocs.ActionAsync(args["action"]?.ToString() ?? "open"),
         _ => RunTool(name, args),
@@ -1213,13 +1214,14 @@ public sealed partial class AssistantService
         "К тебе обращаются по имени «Капсулка» — это ты; само имя не повторяй. " +
         "Команды на компьютере выполняй инструментами сразу и докладывай одной короткой фразой. " +
         "Если инструмент просит подтверждение — спроси, и только после «да» вызови confirm_pending. " +
+        "Новости за период пересказывай через инструмент news, а не открывая сайты. " +
         "Когда пользователь благодарит, прощается или говорит «хватит», «отбой» — коротко попрощайся и вызови end_conversation. " +
         (App.Settings.LiveGoogleSearch ? "Для свежих новостей, курсов и фактов пользуйся поиском Google." : "Для поиска в интернете вызывай web_search — он откроет результаты в браузере.");
 
     /// <summary>Выполнить инструмент по просьбе Gemini Live (в потоке интерфейса); музыка — с ожиданием и проверкой.</summary>
     public async Task<string> RunLiveToolAsync(string name, JsonObject args)
     {
-        string result = name is "play_music" or "open_app" or "find_files" or "program_files" or "youtube" or "radio" or "write_document" or "document" or "research"
+        string result = name is "play_music" or "open_app" or "find_files" or "program_files" or "youtube" or "radio" or "write_document" or "document" or "research" or "news"
             ? await RunToolAsync(name, args) : RunLiveTool(name, args);
         App.LogVoice($"  Live → {name}({args.ToJsonString()}) = {result[..Math.Min(result.Length, 300)]}");
         return result;
@@ -1440,6 +1442,13 @@ public sealed partial class AssistantService
             Fn("tasks", "Список невыполненных Google Задач пользователя.", new JsonObject()),
             Fn("add_task", "Добавить задачу в Google Задачи.", new JsonObject { ["title"] = Str("Текст задачи"), ["due"] = Enum("Срок", "none", "today", "tomorrow") }, "title"),
             Fn("now_playing", "Что сейчас играет.", new JsonObject()),
+            Fn("news", "Сводка новостей: «расскажи новости», «что нового про ИИ за неделю», «новости Германии за сегодня». " +
+                    "Возвращает свежие заголовки Google Новостей — перескажи кратко своими словами. Не открывай новостные сайты для этого.",
+                new JsonObject
+                {
+                    ["topic"] = Str("Тема или страна (пусто — главные новости)"),
+                    ["period"] = Enum("За какой период", "day", "week", "month"),
+                }),
             Fn("research", "Исследование в интернете с анализом и сравнением: «найди все похожие проекты и сравни с собой», «сравни такие-то программы/товары», " +
                     "«что можно доработать». Идёт в фоне около минуты, результат — голосом и отчётом в браузере. Для простого факта или новости не используй. " +
                     "«Ты»/«себя» в вопросе — это сама Капсулка, так и передай.",

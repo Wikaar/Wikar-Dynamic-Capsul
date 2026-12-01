@@ -2053,6 +2053,47 @@
                         <CheckBox x:Name="DownloadCardBox" Content="Карточка, когда файл из браузера докачался" Style="{StaticResource SetCheck}" Click="Setting_Changed"/>
                             </StackPanel>
                         </Border>
+                        <TextBlock Text="САМА СЛЕДИТ И СООБЩАЕТ" Style="{StaticResource SetGroup}" Margin="4,14,0,6"/>
+                        <Border Style="{StaticResource SetCard}">
+                            <StackPanel>
+                        <TextBlock Style="{StaticResource SetHint}" Margin="0,0,0,6" TextWrapping="Wrap" Text="Капсулка говорит сама — голосом, но не в полноэкранной игре или видео и не в «Не беспокоить» (тогда только карточка). Если она занята разговором — скажет после."/>
+                        <CheckBox x:Name="WatchClaudeBox" Style="{StaticResource SetCheck}" Click="Setting_Changed">
+                            <StackPanel>
+                                <TextBlock Text="«Claude закончил работу» и «Claude ждёт ответа»" TextWrapping="Wrap"/>
+                                <TextBlock Text="По уведомлениям приложения Claude — включите их в настройках Claude" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <CheckBox x:Name="WatchClaudeCpuBox" Style="{StaticResource SetCheck}" Click="Setting_Changed">
+                            <StackPanel>
+                                <TextBlock Text="Ещё и по нагрузке процесса Claude" TextWrapping="Wrap"/>
+                                <TextBlock Text="Когда уведомлений нет: долго работал и затих, а окно Claude не открыто. Может ошибаться на паузах внутри задачи" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <CheckBox x:Name="WatchDownloadsBox" Content="«Загрузка завершена» — файл из браузера, игра в Steam" Style="{StaticResource SetCheck}" Click="Setting_Changed"/>
+                        <CheckBox x:Name="NewsBriefBox" Style="{StaticResource SetCheck}" Click="Setting_Changed">
+                            <StackPanel>
+                                <TextBlock Text="Утренняя сводка новостей голосом" TextWrapping="Wrap"/>
+                                <TextBlock Text="Раз в день после указанного времени, когда вы за компьютером. Пересказ — ваш «мозг», заголовки — Google Новости" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <Grid Margin="0,4,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="74"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Время" Style="{StaticResource SetHint}" VerticalAlignment="Center"/>
+                            <TextBox x:Name="NewsTimeBox" Grid.Column="1" Width="80" HorizontalAlignment="Left" Style="{StaticResource SetBox}" LostFocus="Setting_Changed"/>
+                        </Grid>
+                        <Grid Margin="0,4,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="74"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Темы" Style="{StaticResource SetHint}" VerticalAlignment="Center"/>
+                            <TextBox x:Name="NewsTopicsBox" Grid.Column="1" Style="{StaticResource SetBox}" LostFocus="Setting_Changed" ToolTip="Через запятую, например: ИИ, Германия, кайтсёрфинг. Пусто — главные новости"/>
+                        </Grid>
+                            </StackPanel>
+                        </Border>
 
                         </StackPanel>
                         <StackPanel x:Name="SetSec_focus" Tag="focus" Visibility="Collapsed">

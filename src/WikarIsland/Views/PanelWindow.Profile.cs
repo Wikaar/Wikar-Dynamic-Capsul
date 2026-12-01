@@ -53,6 +53,7 @@ public partial class PanelWindow
         AddressCustomBox.Text = s.AddressCustom;
         AddressCustomBox.Visibility = s.AddressStyle == "custom" ? Visibility.Visible : Visibility.Collapsed;
         UpdateAddressPreview();
+        UpdatePersonalityStatus();
 
         ThemeDark.IsChecked = s.UiTheme != "light";
         ThemeLight.IsChecked = s.UiTheme == "light";
@@ -99,6 +100,68 @@ public partial class PanelWindow
         catch (Exception ex)
         {
             AddressPreview.Text = "Не удалось озвучить: " + ex.Message;
+        }
+    }
+
+    // ---------- личность (personality.md) ----------
+
+    private void UpdatePersonalityStatus()
+    {
+        if (PersonalityStatus == null) return;
+        try
+        {
+            PersonalityStatus.Text = Personality.Status;
+        }
+        catch (Exception ex)
+        {
+            PersonalityStatus.Text = "Не удалось прочитать файл личности: " + ex.Message;
+        }
+    }
+
+    private void PersonalityOpen_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            // именно Блокнот: у .md часто нет программы по умолчанию
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe", "\"" + Personality.EnsureFile() + "\"")
+                { UseShellExecute = true });
+            PersonalityStatus.Text = "Открыто в Блокноте. Сохраните файл (Ctrl+S) — Капсулка подхватит изменения со следующей фразы.";
+        }
+        catch (Exception ex)
+        {
+            App.LogError(ex);
+            PersonalityStatus.Text = "Не удалось открыть: " + ex.Message;
+        }
+    }
+
+    private void PersonalityFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            ShellHelper.ShowInExplorer(Personality.EnsureFile());
+        }
+        catch (Exception ex)
+        {
+            PersonalityStatus.Text = "Не удалось открыть папку: " + ex.Message;
+        }
+    }
+
+    private void PersonalityReset_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show("Вернуть стандартную личность Капсулки (сухой английский дворецкий)?\n\n" +
+                            "Ваш файл сохранится рядом как personality.bak.md.",
+                "Wikar Dynamic Capsul", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try
+        {
+            Personality.ResetToDefault();
+            UpdatePersonalityStatus();
+            PersonalityStatus.Text = "Стандартная личность восстановлена. Прошлый файл — personality.bak.md.";
+            if (App.Settings.VoiceGreet) App.Speech.PrecacheButler();
+        }
+        catch (Exception ex)
+        {
+            App.LogError(ex);
+            PersonalityStatus.Text = "Не удалось сбросить: " + ex.Message;
         }
     }
 

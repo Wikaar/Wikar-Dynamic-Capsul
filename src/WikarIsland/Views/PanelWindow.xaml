@@ -1491,6 +1491,19 @@
                                        VerticalAlignment="Center" TextWrapping="Wrap"/>
                         </DockPanel>
                         </Border>
+                        <TextBlock Text="ЛИЧНОСТЬ" Style="{StaticResource SetGroup}" Margin="4,14,0,6"/>
+                        <Border Style="{StaticResource SetCard}">
+                            <StackPanel>
+                        <TextBlock Style="{StaticResource SetHint}" Margin="0,2,0,6" TextWrapping="Wrap"
+                                   Text="Характер Капсулки, длина ответов и короткие фразы («Слушаю, сэр», «Готово», прощание) лежат в файле personality.md (общий с Capsul Dock). Откройте его в Блокноте — внутри подробная инструкция и примеры других характеров. Изменения работают со следующей фразы, перезапуск не нужен."/>
+                        <WrapPanel>
+                            <Button Style="{StaticResource SetButton}" Margin="0,0,6,6" Content="Открыть файл личности" Click="PersonalityOpen_Click"/>
+                            <Button Style="{StaticResource SetButton}" Margin="0,0,6,6" Content="Показать в папке" Click="PersonalityFolder_Click"/>
+                            <Button Style="{StaticResource SetButton}" Margin="0,0,6,6" Content="Сбросить к стандартной" Click="PersonalityReset_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="PersonalityStatus" Style="{StaticResource SetHint}" Margin="0,2,0,2" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
                         </StackPanel>
                         <StackPanel x:Name="SetSec_look" Tag="look" Visibility="Collapsed">
                         <TextBlock Text="Внешний вид" Style="{StaticResource SetTitle}"/>

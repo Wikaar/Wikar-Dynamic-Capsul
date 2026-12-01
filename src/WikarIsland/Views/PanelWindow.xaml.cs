@@ -2924,7 +2924,7 @@ public partial class PanelWindow : Window
         LoadFishSettings();
 
         LiveEnabledBox.IsChecked = s.LiveEnabled;
-        LiveBargeInBox.IsChecked = s.LiveBargeIn;
+        LiveBargeInBox.IsChecked = s.WordInterrupt;
         LiveOwnVoiceBox.IsChecked = s.LiveOwnVoice;
         LiveKeyBox.Password = s.GeminiKey;
         FillVoicePicker(LiveVoicePickButton, LiveVoicePopup, LiveVoicesPanel, GeminiLiveService.Voices, s.LiveVoice, id =>
@@ -3181,7 +3181,7 @@ public partial class PanelWindow : Window
         if (_loadingSettings) return;
         AppSettings s = App.Settings;
         s.LiveEnabled = LiveEnabledBox.IsChecked == true;
-        s.LiveBargeIn = LiveBargeInBox.IsChecked == true;
+        s.WordInterrupt = LiveBargeInBox.IsChecked == true;
         s.LiveOwnVoice = LiveOwnVoiceBox.IsChecked == true; // со следующего разговора
         if (LiveKeyBox.Password.Length > 0) s.GeminiKey = LiveKeyBox.Password;
         s.Save();

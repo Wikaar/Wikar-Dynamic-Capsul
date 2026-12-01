@@ -148,7 +148,7 @@ public sealed class AppSettings
     public bool LiveEnabled { get; set; }
     public string LiveModel { get; set; } = "gemini-3.8-live";
     public string LiveVoice { get; set; } = "Charon";
-    public bool LiveBargeIn { get; set; } // перебивать голосом (с колонками модель услышит сама себя)
+    public bool WordInterrupt { get; set; } = true; // перебивать говорящую Капсулку словами «стоп», «хватит», «Капсулка» (работает и с колонками)
     public bool LiveGoogleSearch { get; set; } // поиск Google внутри Live — только на платном тарифе
     public bool LiveOwnVoice { get; set; } // в Live говорить голосом Капсулки (Edge или Fish Audio), а не голосом Gemini
     public string GeminiKeyProtected { get; set; } = "";

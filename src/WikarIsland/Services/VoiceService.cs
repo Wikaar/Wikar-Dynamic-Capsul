@@ -36,6 +36,10 @@ public sealed partial class VoiceService : IDisposable
     private readonly object _lock = new();
     private Model? _model;
     private VoskRecognizer? _recognizer;
+    private VoskRecognizer? _stopRecognizer; // пока Капсулка говорит — слушает только «стоп» / «Капсулка»
+    private bool _stopFed;                   // в него уже шёл звук этой реплики
+    private DateTime _stopAt;                // когда последний раз перебили (от двойного срабатывания)
+    private int _dispatchGen;                // номер текущего ответа: оборванный ответ не трогает новое состояние
     private WasapiCapture? _capture;
     private BufferedWaveProvider? _buffer;
     private ISampleProvider? _pipeline;
@@ -97,6 +101,10 @@ public sealed partial class VoiceService : IDisposable
     [GeneratedRegex(@"к[ао][пб]\s?сул\w*|\bкапс\b|\bcapsul\w*|\bkapsul\w*|\bkapsel\w*", RegexOptions.IgnoreCase)]
     private static partial Regex WakeWord();
 
+    // перебить говорящую Капсулку: имя или «стоп», «хватит», «замолчи»
+    [GeneratedRegex(@"\b(?:стоп|хватит|замолчи|замолчите)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex StopWord();
+
     // ---------- включение ----------
 
     public void Start()
@@ -122,6 +130,7 @@ public sealed partial class VoiceService : IDisposable
                 lock (_lock)
                 {
                     _recognizer = new VoskRecognizer(_model, SampleRate);
+                    _stopRecognizer = new VoskRecognizer(_model, SampleRate);
                 }
                 OpenMicrophone();
                 Set(VoiceState.Waiting, "");
@@ -156,6 +165,8 @@ public sealed partial class VoiceService : IDisposable
         {
             _recognizer?.Dispose();
             _recognizer = null;
+            _stopRecognizer?.Dispose();
+            _stopRecognizer = null;
         }
         _command = false;
         Set(VoiceState.Off, "");
@@ -340,7 +351,14 @@ public sealed partial class VoiceService : IDisposable
                 LiveAudio(read * 2);
                 continue;
             }
-            if (_deaf) continue; // своё же озвучивание не слушаем
+            if (_deaf)
+            {
+                // своё же озвучивание за команду не принимаем — но «стоп» и «Капсулка» слышим
+                if (State == VoiceState.Speaking) ListenForStop(read * 2);
+                else EndStopListening();
+                continue;
+            }
+            EndStopListening();
             Recognize(read * 2);
         }
 
@@ -583,7 +601,10 @@ public sealed partial class VoiceService : IDisposable
         if (MicLevel > 0.2f) _liveLoudAt = DateTime.Now;
         bool speaking = live.IsSpeaking || _greeting;
         if (speaking) _liveSpokeAt = DateTime.Now;
-        if ((App.Settings.LiveBargeIn && !_greeting) || (!speaking && (DateTime.Now - _liveSpokeAt).TotalMilliseconds > 500))
+        // пока Капсулка говорит, звук в Gemini не идёт (из колонок он услышал бы себя) — слушаем только «стоп»/«Капсулка»
+        if (speaking && !_greeting) ListenForStop(bytes);
+        else EndStopListening();
+        if (!speaking && (DateTime.Now - _liveSpokeAt).TotalMilliseconds > 500)
         {
             live.SendAudio(_pcm, bytes);
             if (!speaking)
@@ -870,6 +891,62 @@ public sealed partial class VoiceService : IDisposable
         });
     }
 
+    // ---------- перебивание словом ----------
+
+    /// <summary>Звук, пока Капсулка говорит: отдельный офлайн-распознаватель ждёт «стоп», «хватит» или имя.</summary>
+    private void ListenForStop(int bytes)
+    {
+        if (!App.Settings.WordInterrupt) return;
+        string text;
+        lock (_lock)
+        {
+            if (_stopRecognizer == null) return;
+            _stopFed = true;
+            text = _stopRecognizer.AcceptWaveform(_pcm, bytes)
+                ? TextOf(_stopRecognizer.Result(), "text")
+                : TextOf(_stopRecognizer.PartialResult(), "partial");
+        }
+        if (text.Length == 0 || (!StopWord().IsMatch(text) && !WakeWord().IsMatch(text))) return;
+        if ((DateTime.Now - _stopAt).TotalSeconds < 1.5) return;
+        _stopAt = DateTime.Now;
+        lock (_lock) _stopRecognizer?.Reset();
+        App.LogVoice($"Перебили словом: «{text}»");
+        _ui.BeginInvoke(Interrupt);
+    }
+
+    /// <summary>Капсулка замолчала — сбрасываем слушателя «стопа», чтобы хвост прошлой реплики не сработал потом.</summary>
+    private void EndStopListening()
+    {
+        if (!_stopFed) return;
+        _stopFed = false;
+        lock (_lock) _stopRecognizer?.Reset();
+    }
+
+    /// <summary>
+    /// Перебили: Капсулка сразу замолкает и слушает новую команду. В живом режиме остаток ответа Gemini выбрасывается,
+    /// микрофон снова идёт в Gemini; в обычном — озвучка останавливается и ждём команду без слова «Капсулка».
+    /// </summary>
+    private void Interrupt()
+    {
+        if (State == VoiceState.Off) return;
+        GeminiLiveService? live = _live;
+        if (_liveMode && live != null)
+        {
+            live.Interrupt();
+            _greeting = false;
+            _liveSpokeAt = DateTime.MinValue; // микрофон в Gemini — сразу, без паузы на «хвост» голоса
+            _liveUserAt = DateTime.Now;       // разговор продолжается — не закрывать сеанс по тишине
+            Chime.Play();
+            Set(VoiceState.Listening, "");
+            return;
+        }
+        _dispatchGen++; // старый ответ, когда допишется, ничего не скажет и состояние не тронет
+        App.Speech.Stop();
+        _deaf = false;
+        ResetRecognizer();
+        BeginCommand(chime: true, seconds: 8);
+    }
+
     private void ResetRecognizer()
     {
         lock (_lock)
@@ -887,6 +964,7 @@ public sealed partial class VoiceService : IDisposable
         _deaf = true;
         ResetRecognizer();
         Set(VoiceState.Thinking, command);
+        int gen = ++_dispatchGen;
 
         _ui.BeginInvoke(async () =>
         {
@@ -895,7 +973,7 @@ public sealed partial class VoiceService : IDisposable
             Task? streaming = null;
             void Speak(string sentence)
             {
-                if (State == VoiceState.Off) return;
+                if (State == VoiceState.Off || gen != _dispatchGen) return; // перебили — дальше не говорим
                 streaming ??= App.Speech.SpeakStreamAsync(sentences.Reader, said => Set(VoiceState.Speaking, said));
                 sentences.Writer.TryWrite(sentence);
             }
@@ -912,16 +990,18 @@ public sealed partial class VoiceService : IDisposable
             }
             sentences.Writer.TryComplete();
 
-            if (State == VoiceState.Off) return;
+            if (State == VoiceState.Off || gen != _dispatchGen) return;
             if (streaming != null) await streaming;
+            if (gen != _dispatchGen) return;
             if (!reply.Spoken && reply.Text.Length > 0)
             {
                 Set(VoiceState.Speaking, reply.Text);
                 await App.Speech.SpeakAsync(reply.Text);
             }
-            if (State == VoiceState.Off) return;
+            if (State == VoiceState.Off || gen != _dispatchGen) return;
 
             await Task.Delay(250); // хвост собственного голоса в микрофоне
+            if (gen != _dispatchGen) return;
             ResetRecognizer();
             _deaf = false;
 

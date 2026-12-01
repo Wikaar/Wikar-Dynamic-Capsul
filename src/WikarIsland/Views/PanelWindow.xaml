@@ -1775,8 +1775,8 @@
                         </CheckBox>
                         <CheckBox x:Name="LiveBargeInBox" Style="{StaticResource SetCheck}" Click="Live_Changed">
                             <StackPanel>
-                                <TextBlock Text="Перебивать голосом, пока он говорит" TextWrapping="Wrap"/>
-                                <TextBlock Text="Только с гарнитурой: с колонками Gemini слышит сам себя и обрывает ответ" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                <TextBlock Text="Перебивать словами «стоп», «хватит» или «Капсулка»" TextWrapping="Wrap"/>
+                                <TextBlock Text="Работает и с колонками: пока Капсулка говорит, её слушает офлайн-распознавание — она замолкает и ждёт новую команду" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                             </StackPanel>
                         </CheckBox>
                         <TextBlock x:Name="LiveStatus" Style="{StaticResource SetHint}" Margin="0,2,0,2" TextWrapping="Wrap"/>

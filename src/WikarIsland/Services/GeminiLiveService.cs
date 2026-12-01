@@ -167,6 +167,21 @@ public sealed class GeminiLiveService : IDisposable
         StopOwnVoice();
     }
 
+    /// <summary>Ответ, оборванный словом «стоп»/«Капсулка»: остаток этого хода не играем, микрофон снова слушает.</summary>
+    private volatile bool _cutTurn;
+
+    /// <summary>
+    /// Перебили по слову: замолчать сразу и выбросить всё, что ещё придёт по этому ответу.
+    /// Как только человек заговорит, Gemini сам прервёт ход (START_OF_ACTIVITY_INTERRUPTS) и ответит на новое.
+    /// </summary>
+    public void Interrupt()
+    {
+        _cutTurn = true;
+        _play?.ClearBuffer();
+        StopOwnVoice();
+        _turnActive = false;
+    }
+
     // ---------- свой голос ----------
 
     /// <summary>Кусок текста ответа: целые предложения сразу уходят в озвучку, хвост ждёт продолжения.</summary>
@@ -348,8 +363,9 @@ public sealed class GeminiLiveService : IDisposable
                     : new JsonArray(new JsonObject { ["functionDeclarations"] = functions }),
                 ["realtimeInputConfig"] = new JsonObject
                 {
-                    // без «перебивания голосом» ответ договаривается до конца, что бы ни услышал микрофон
-                    ["activityHandling"] = App.Settings.LiveBargeIn ? "START_OF_ACTIVITY_INTERRUPTS" : "NO_INTERRUPTION",
+                    // пока Капсулка говорит, микрофон в Gemini не идёт (иначе он слышит себя из колонок);
+                    // перебивают словом «стоп»/«Капсулка» — после этого новая речь прерывает старый ход
+                    ["activityHandling"] = "START_OF_ACTIVITY_INTERRUPTS",
                     ["automaticActivityDetection"] = new JsonObject
                     {
                         ["startOfSpeechSensitivity"] = "START_SENSITIVITY_LOW", // кашель, клавиатура и фон — не речь
@@ -485,6 +501,7 @@ public sealed class GeminiLiveService : IDisposable
                 _play?.ClearBuffer();
                 StopOwnVoice();
                 _turnActive = false;
+                _cutTurn = false; // старый ход кончился — новый ответ уже играем
             }
 
             if (content["inputTranscription"]?["text"]?.ToString() is { Length: > 0 } heard)
@@ -503,7 +520,7 @@ public sealed class GeminiLiveService : IDisposable
                 foreach (JsonNode? part in parts)
                 {
                     if (part?["inlineData"]?["data"]?.ToString() is not { Length: > 0 } b64) continue;
-                    if (MuteThisTurn()) continue;
+                    if (MuteThisTurn() || _cutTurn) continue;
                     if (_ownVoice)
                     {
                         _turnActive = true; // звук Gemini не играем — говорит голос Капсулки по тексту ответа
@@ -518,7 +535,7 @@ public sealed class GeminiLiveService : IDisposable
                 }
             }
 
-            if (content["outputTranscription"]?["text"]?.ToString() is { Length: > 0 } said && !MuteThisTurn())
+            if (content["outputTranscription"]?["text"]?.ToString() is { Length: > 0 } said && !MuteThisTurn() && !_cutTurn)
             {
                 _modelText.Append(said);
                 ModelSaid?.Invoke(_modelText.ToString().Trim());
@@ -533,6 +550,15 @@ public sealed class GeminiLiveService : IDisposable
                 _turnActive = false;
                 _userText.Clear();
                 App.LogVoice("Live: ответ на одно имя пропущен — Капсулка уже ответила");
+            }
+            else if (content["turnComplete"]?.GetValue<bool>() == true && _cutTurn)
+            {
+                // оборванный ответ дошёл до конца на сервере — ничего не договариваем
+                _cutTurn = false;
+                _turnActive = false;
+                _pendingSpeech.Clear();
+                _userText.Clear();
+                TurnDone?.Invoke();
             }
             else if (content["turnComplete"]?.GetValue<bool>() == true)
             {

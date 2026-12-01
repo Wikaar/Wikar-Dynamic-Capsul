@@ -854,7 +854,14 @@ public sealed partial class AssistantService
         if (s.Cpu != null) parts.Add($"процессор {s.Cpu.Load:0}%" + (s.Cpu.Temperature is double ct ? $", {ct:0} градусов" : ""));
         if (s.Gpu != null) parts.Add($"видеокарта {s.Gpu.Load:0}%" + (s.Gpu.Temperature is double gt ? $", {gt:0} градусов" : ""));
         if (s.RamTotalGb > 0) parts.Add($"память {s.RamUsedGb:0.0} из {s.RamTotalGb:0} гигабайт");
-        return parts.Count == 0 ? "Датчики молчат." : char.ToUpper(parts[0][0]) + string.Join("; ", parts)[1..] + ".";
+        if (parts.Count == 0) return "Датчики молчат.";
+        string text = char.ToUpper(parts[0][0]) + string.Join("; ", parts)[1..] + ".";
+        // без температуры процессора — сказать почему, чтобы не гадать
+        if (s.Cpu != null && s.Cpu.Temperature == null)
+            text += s.IsAdmin
+                ? " Температуру процессора не вижу: нужен драйвер PawnIO."
+                : " Температуру процессора Windows даёт только с правами администратора и драйвером PawnIO.";
+        return text;
     }
 
     // ---------- ИИ ----------

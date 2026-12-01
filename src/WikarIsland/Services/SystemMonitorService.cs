@@ -91,7 +91,7 @@ public sealed class SystemMonitorService : IDisposable
                 {
                     IsCpuEnabled = true,
                     IsGpuEnabled = true,
-                    IsMemoryEnabled = true,
+                    IsMemoryEnabled = false, // память берём из Windows (физическую), см. Read
                     IsMotherboardEnabled = true,
                     IsStorageEnabled = true,
                 };
@@ -187,15 +187,16 @@ public sealed class SystemMonitorService : IDisposable
                     break;
                 }
 
-                case HardwareType.Memory when ramTotal == 0:
-                {
-                    double used = Value(sensors, SensorType.Data, "Memory Used") ?? 0;
-                    double free = Value(sensors, SensorType.Data, "Memory Available") ?? 0;
-                    ramUsed = used;
-                    ramTotal = used + free;
-                    break;
-                }
             }
+        }
+
+        // память — только физическая, из Windows: у LibreHardwareMonitor есть ещё «Virtual Memory»
+        // (ОЗУ + файл подкачки), из-за неё при 32 ГБ выходило 42
+        (long freeBytes, long totalBytes) = ProcessCleanup.Ram();
+        if (totalBytes > 0)
+        {
+            ramTotal = totalBytes / 1073741824.0;
+            ramUsed = (totalBytes - freeBytes) / 1073741824.0;
         }
 
         return new SystemSnapshot

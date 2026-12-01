@@ -1130,6 +1130,7 @@ public sealed partial class AssistantService
         "radio" => await RadioVoice.ToolAsync(args["action"]?.ToString() ?? "play", args["query"]?.ToString()),
         "program_files" => await ProgramFilesToolAsync(args),
         "add_task" => await AddTaskToolAsync(args),
+        "research" => StartResearch(args),
         "write_document" => OfficeDocs.Write(args["title"]?.ToString() ?? "", args["text"]?.ToString() ?? ""),
         "document" => await OfficeDocs.ActionAsync(args["action"]?.ToString() ?? "open"),
         _ => RunTool(name, args),
@@ -1218,7 +1219,7 @@ public sealed partial class AssistantService
     /// <summary>Выполнить инструмент по просьбе Gemini Live (в потоке интерфейса); музыка — с ожиданием и проверкой.</summary>
     public async Task<string> RunLiveToolAsync(string name, JsonObject args)
     {
-        string result = name is "play_music" or "open_app" or "find_files" or "program_files" or "youtube" or "radio" or "write_document" or "document"
+        string result = name is "play_music" or "open_app" or "find_files" or "program_files" or "youtube" or "radio" or "write_document" or "document" or "research"
             ? await RunToolAsync(name, args) : RunLiveTool(name, args);
         App.LogVoice($"  Live → {name}({args.ToJsonString()}) = {result[..Math.Min(result.Length, 300)]}");
         return result;
@@ -1439,6 +1440,14 @@ public sealed partial class AssistantService
             Fn("tasks", "Список невыполненных Google Задач пользователя.", new JsonObject()),
             Fn("add_task", "Добавить задачу в Google Задачи.", new JsonObject { ["title"] = Str("Текст задачи"), ["due"] = Enum("Срок", "none", "today", "tomorrow") }, "title"),
             Fn("now_playing", "Что сейчас играет.", new JsonObject()),
+            Fn("research", "Исследование в интернете с анализом и сравнением: «найди все похожие проекты и сравни с собой», «сравни такие-то программы/товары», " +
+                    "«что можно доработать». Идёт в фоне около минуты, результат — голосом и отчётом в браузере. Для простого факта или новости не используй. " +
+                    "«Ты»/«себя» в вопросе — это сама Капсулка, так и передай.",
+                new JsonObject
+                {
+                    ["question"] = Str("Что исследовать — полная формулировка пользователя"),
+                    ["quick"] = Bool("true, если просят быстро/кратко («быстро найди») — дешевле и проще; иначе false"),
+                }, "question"),
             Fn("write_document", "Написать документ (письмо, записку, заявление, текст) и открыть его в офисе — на «открой офис/ворд и напиши…», «составь письмо…». " +
                 "Весь текст пишешь сам, на языке, который просили, с оформлением этой страны (дата, обращение, вежливые формулы, подпись). " +
                 "Неизвестное (имена, даты) не выдумывай — пропуск в квадратных скобках: [Name des Kindes]. Подпись — имя пользователя, если известно. open_app для офиса не нужен.",

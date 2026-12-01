@@ -723,17 +723,15 @@ public sealed partial class VoiceService : IDisposable
             }
             string command = AfterWake(text.ToLowerInvariant());
             App.LogVoice($"  распознал сам: «{command}»");
-            _ = _ui.BeginInvoke(async () =>
+            _ = _ui.BeginInvoke(() =>
             {
                 if (State == VoiceState.Off) return;
                 if (command.Length < 2)
                 {
                     if (failed)
                     {
+                        // без объявлений: молча переходим на следующий мозг и слушаем команду
                         _liveOffUntil = DateTime.Now.Add(off);
-                        Set(VoiceState.Speaking, "Gemini Live недоступен");
-                        await App.Speech.SpeakAsync("Живой режим недоступен, сэр. Скажите команду, я выполню её по-старому.");
-                        await Task.Delay(250);
                         ResetRecognizer();
                         _deaf = false;
                         if (State != VoiceState.Off) BeginCommand(chime: true, seconds: 8);
@@ -752,8 +750,7 @@ public sealed partial class VoiceService : IDisposable
                     Problem = $"Gemini Live не ответил — {(int)off.TotalMinutes} минут работаю в обычном режиме.";
                     Changed?.Invoke();
                 }
-                Set(VoiceState.Speaking, "Gemini не отвечает — выполняю по-старому");
-                await App.Speech.SpeakAsync("Gemini не отвечает, сэр. Выполняю по-старому.");
+                // без объявлений: сразу выполняем следующим мозгом (Groq / Mistral)
                 Dispatch(command);
             });
         });

@@ -239,7 +239,8 @@ public static class LongMemory
     /// <summary>Кусок подсказки мозгу: что известно о пользователе и как работать с памятью.</summary>
     public static string PromptBlock()
     {
-        if (!Enabled) return "";
+        string recent = RecentEvents.PromptLine(); // «вчера играл в CS2 3 часа» — для живых отсылок
+        if (!Enabled) return recent;
         var sb = new StringBuilder();
         foreach (string f in Facts().Select(Bare).AsEnumerable().Reverse()) // свежее важнее — оно первым
         {
@@ -247,7 +248,7 @@ public static class LongMemory
             sb.Insert(0, f.TrimEnd('.') + "; ");
         }
         string known = sb.ToString().TrimEnd(' ', ';');
-        return (known.Length > 0 ? $"Ты помнишь о пользователе: {known}. Учитывай это, когда к месту, но не перечисляй без просьбы. " : "") +
+        return recent + (known.Length > 0 ? $"Ты помнишь о пользователе: {known}. Учитывай это, когда к месту, но не перечисляй без просьбы. " : "") +
                "Долгая память: «запомни …» — remember, «забудь …» — forget, «что ты обо мне помнишь» — recall. " +
                "Сам без просьбы remember не вызывай. Пароли, ключи и номера карт не запоминай.";
     }

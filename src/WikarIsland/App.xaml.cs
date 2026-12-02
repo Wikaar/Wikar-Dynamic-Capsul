@@ -33,6 +33,7 @@ public partial class App : Application
     public static GameService Game { get; private set; } = null!;
     public static DownloadService Downloads { get; private set; } = null!;
     public static WatchService Watch { get; } = new();
+    public static Initiative Initiative { get; } = new();
     public static SpeechService Speech { get; private set; } = null!;
     public static VoiceService Voice { get; private set; } = null!;
     public static AudioDucker Ducker { get; private set; } = null!;
@@ -384,6 +385,7 @@ public partial class App : Application
         };
         Safe("загрузки", Downloads.Start);
         Safe("слежение", Watch.Start); // Claude закончил, загрузки — сама
+        Safe("инициатива", Initiative.Start); // утро с погодой, «с возвращением», после долгой игры
         Safe("долгая память", LongMemory.Start); // разбор разговоров через Groq, вопрос «запомнить?»
         Safe("слежение и расписание", AutoTasks.Start); // релизы GitHub, цены Steam, задания по расписанию
         Voice.Changed += () =>

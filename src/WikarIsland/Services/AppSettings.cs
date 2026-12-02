@@ -159,6 +159,10 @@ public sealed class AppSettings
     public bool LiveEnabled { get; set; }
     public string LiveModel { get; set; } = "gemini-3.8-live";
     public string LiveVoice { get; set; } = "Charon";
+    public bool EchoCancel { get; set; } = true;     // микрофон с эхоподавлением Windows: перебить Капсулку можно любой фразой
+    public bool ThinkingFiller { get; set; } = true; // «Секунду, сэр» из кэша, если ответ задерживается
+    public bool Initiative { get; set; } = true;     // Капсулка сама заговаривает: утро, «с возвращением», после игры
+    public bool InitiativeOften { get; set; }        // чаще: раз в час вместо раза в три часа
     public bool WordInterrupt { get; set; } = true; // перебивать говорящую Капсулку словами «стоп», «хватит», «Капсулка» (работает и с колонками)
     public bool LiveGoogleSearch { get; set; } // поиск Google внутри Live — только на платном тарифе
     public bool LiveOwnVoice { get; set; } // в Live говорить голосом Капсулки (Edge или Fish Audio), а не голосом Gemini

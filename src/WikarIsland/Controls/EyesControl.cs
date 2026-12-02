@@ -52,6 +52,8 @@ public sealed class EyesControl : FrameworkElement
     private bool _asleep;
     private double _lid = 1;     // 1 — открыты, 0.08 — закрыты
     private double _surprise = 1;
+    private VoiceState _voice = VoiceState.Off;
+    private DateTime _voiceSince = DateTime.Now;
 
     public EyesControl()
     {
@@ -87,6 +89,43 @@ public sealed class EyesControl : FrameworkElement
             _asleep = true;
         }
 
+        // голос Капсулки: слушает — смотрит на вас, думает — глаза вверх, говорит — «дышит» в такт речи
+        VoiceState voice = VoiceState.Off;
+        bool talking = false;
+        try
+        {
+            if (App.Voice is { } v) voice = v.State;
+            talking = App.Speech is { } sp && sp.IsSpeaking;
+        }
+        catch
+        {
+            // Капсула ещё запускается
+        }
+        if (talking && voice is not (VoiceState.Thinking or VoiceState.Listening)) voice = VoiceState.Speaking;
+        if (voice != _voice)
+        {
+            if (voice == VoiceState.Listening && _voice is VoiceState.Waiting or VoiceState.Off)
+            {
+                _blinkStart = now; // услышала имя — быстро моргнула
+                _doubleBlink = true;
+            }
+            _voice = voice;
+            _voiceSince = now;
+        }
+        if (voice is VoiceState.Listening or VoiceState.Thinking or VoiceState.Speaking)
+        {
+            _lastMove = now;
+            if (_asleep) { _asleep = false; ScheduleBlink(); }
+        }
+        double t = (now - _voiceSince).TotalSeconds;
+        Vector? look = voice switch
+        {
+            VoiceState.Listening => new Vector(0, MaxOffset * 0.25),                                       // прямо на вас
+            VoiceState.Thinking => new Vector(Math.Sin(t * 1.7) * MaxOffset * 0.55, -MaxOffset * 0.85),  // «вспоминает»
+            VoiceState.Speaking => new Vector(Math.Sin(t * 0.9) * MaxOffset * 0.15, MaxOffset * 0.1),
+            _ => null,
+        };
+
         double nearest = double.MaxValue;
         for (int i = 0; i < 2; i++)
         {
@@ -94,16 +133,22 @@ public sealed class EyesControl : FrameworkElement
             double dx = p.X - c.X, dy = p.Y - c.Y;
             double dist = Math.Sqrt(dx * dx + dy * dy);
             nearest = Math.Min(nearest, dist);
-            Vector target = dist < 0.5 ? new Vector() : new Vector(dx / dist, dy / dist) * MaxOffset * Math.Min(1, dist / 120);
-            _pupil[i] += (target - _pupil[i]) * 0.22;
+            Vector target = look ?? (dist < 0.5 ? new Vector() : new Vector(dx / dist, dy / dist) * MaxOffset * Math.Min(1, dist / 120));
+            _pupil[i] += (target - _pupil[i]) * (voice == VoiceState.Thinking ? 0.12 : 0.22);
         }
 
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        double wantSurprise = !_asleep && nearest < 60 * dpi ? 1.18 : 1.0;
-        _surprise += (wantSurprise - _surprise) * 0.15;
+        double wantSurprise = voice switch
+        {
+            VoiceState.Listening => 1.14,
+            // речь: неровное «дыхание», как будто глаза говорят вместе с голосом
+            VoiceState.Speaking => 1.03 + 0.06 * Math.Abs(Math.Sin(t * 7.3) * Math.Sin(t * 2.9 + 1)),
+            _ => !_asleep && nearest < 60 * dpi ? 1.18 : 1.0,
+        };
+        _surprise += (wantSurprise - _surprise) * (voice == VoiceState.Speaking ? 0.35 : 0.15);
 
         // веки: сон, моргание
-        double wantLid = _asleep ? 0.08 : 1;
+        double wantLid = _asleep ? 0.08 : voice == VoiceState.Thinking ? 0.72 : 1;
         if (!_asleep && now >= _nextBlink)
         {
             _blinkStart = now;

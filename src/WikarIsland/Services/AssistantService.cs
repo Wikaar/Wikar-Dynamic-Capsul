@@ -1341,7 +1341,7 @@ public sealed partial class AssistantService
         return
             "Ты — Капсулка, голосовой ассистент на Windows-компьютере пользователя. " +
             // характер, тон и длина ответов — из файла личности (personality.md), правится пользователем
-            Personality.Character + " " +
+            Personality.Character + " " + Personality.Liveliness + " " +
             (ChatMode ? Personality.ChatRule : Personality.ShortRule) + " " +
             "Если просят рассказать подробнее, поболтать или поговорить — вызови chat_mode с on=true и отвечай развёрнуто; " +
             "попросят «короче» или «хватит болтать» — chat_mode с on=false и снова кратко. " +

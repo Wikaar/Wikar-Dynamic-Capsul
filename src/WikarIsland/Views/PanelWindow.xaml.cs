@@ -2939,6 +2939,11 @@ public partial class PanelWindow : Window
 
         LiveEnabledBox.IsChecked = s.LiveEnabled;
         LiveBargeInBox.IsChecked = s.WordInterrupt;
+        EchoCancelBox.IsChecked = s.EchoCancel;
+        ThinkingFillerBox.IsChecked = s.ThinkingFiller;
+        InitiativeBox.IsChecked = s.Initiative;
+        InitiativeOftenBox.IsChecked = s.InitiativeOften;
+        InitiativeOftenBox.IsEnabled = s.Initiative;
         LiveOwnVoiceBox.IsChecked = s.LiveOwnVoice;
         LiveKeyBox.Password = s.GeminiKey;
         FillVoicePicker(LiveVoicePickButton, LiveVoicePopup, LiveVoicesPanel, GeminiLiveService.Voices, s.LiveVoice, id =>
@@ -3196,6 +3201,14 @@ public partial class PanelWindow : Window
         AppSettings s = App.Settings;
         s.LiveEnabled = LiveEnabledBox.IsChecked == true;
         s.WordInterrupt = LiveBargeInBox.IsChecked == true;
+        bool echo = EchoCancelBox.IsChecked == true;
+        bool echoChanged = echo != s.EchoCancel;
+        s.EchoCancel = echo;
+        s.ThinkingFiller = ThinkingFillerBox.IsChecked == true;
+        s.Initiative = InitiativeBox.IsChecked == true;
+        s.InitiativeOften = InitiativeOftenBox.IsChecked == true;
+        InitiativeOftenBox.IsEnabled = s.Initiative;
+        if (echoChanged) App.Voice.RestartMicrophone(); // другой микрофон — сразу, без перезапуска
         s.LiveOwnVoice = LiveOwnVoiceBox.IsChecked == true; // со следующего разговора
         if (LiveKeyBox.Password.Length > 0) s.GeminiKey = LiveKeyBox.Password;
         s.Save();

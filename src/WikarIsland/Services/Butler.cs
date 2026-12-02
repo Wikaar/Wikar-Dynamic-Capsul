@@ -14,8 +14,9 @@ public static class Butler
 
     public static string WakeReply() => Personality.Pick(Personality.WakeReplies);
 
-    /// <summary>Что озвучить заранее: ответы на имя, подтверждения, прощание и фразы режима беседы.</summary>
+    /// <summary>Что озвучить заранее: ответы на имя, подтверждения, прощание, фразы режима беседы, заминки и «с возвращением».</summary>
     public static IEnumerable<string> CachedPhrases =>
         Personality.WakeReplies.Concat(Personality.Acks).Concat(Personality.Farewells)
-            .Concat(Personality.ChatOn).Concat(Personality.ChatOff).Concat(Personality.AlreadyShort).Distinct();
+            .Concat(Personality.ChatOn).Concat(Personality.ChatOff).Concat(Personality.AlreadyShort)
+            .Concat(Personality.Thinking).Concat(Personality.WelcomeBack.Where(p => !p.Contains('{'))).Distinct();
 }

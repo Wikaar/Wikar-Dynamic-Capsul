@@ -1798,6 +1798,30 @@
                                 <TextBlock Text="Работает и с колонками: пока Капсулка говорит, её слушает офлайн-распознавание — она замолкает и ждёт новую команду" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                             </StackPanel>
                         </CheckBox>
+                        <CheckBox x:Name="EchoCancelBox" Style="{StaticResource SetCheck}" Click="Live_Changed">
+                            <StackPanel>
+                                <TextBlock Text="Перебивать любой фразой (эхоподавление)" TextWrapping="Wrap"/>
+                                <TextBlock Text="Микрофон с эхоподавлением Windows вычитает голос Капсулки из колонок — её можно перебить на полуслове, как человека. Если микрофон стал хуже слышать — выключи" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <CheckBox x:Name="ThinkingFillerBox" Style="{StaticResource SetCheck}" Click="Live_Changed">
+                            <StackPanel>
+                                <TextBlock Text="Заминки «Секунду, сэр», если ответ задерживается" TextWrapping="Wrap"/>
+                                <TextBlock Text="Короткая фраза из кэша, пока ИИ думает дольше секунды. Бесплатно: фразы озвучены заранее" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <CheckBox x:Name="InitiativeBox" Style="{StaticResource SetCheck}" Click="Live_Changed">
+                            <StackPanel>
+                                <TextBlock Text="Капсулка сама заговаривает" TextWrapping="Wrap"/>
+                                <TextBlock Text="Утром — приветствие с погодой, после долгого отсутствия — «С возвращением», после долгой игры — ремарка. Не в игре и не в «Не беспокоить», не чаще раза в три часа. Фразы — в файле личности" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <CheckBox x:Name="InitiativeOftenBox" Style="{StaticResource SetCheck}" Click="Live_Changed">
+                            <StackPanel>
+                                <TextBlock Text="Заговаривать чаще" TextWrapping="Wrap"/>
+                                <TextBlock Text="Не чаще раза в час вместо раза в три часа" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
                         <TextBlock x:Name="LiveStatus" Style="{StaticResource SetHint}" Margin="0,2,0,2" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>

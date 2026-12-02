@@ -31,6 +31,7 @@ public enum VoiceState
 public sealed partial class VoiceService : IDisposable
 {
     private const int SampleRate = 16000;
+    private const int ThinkingFillerMs = 1300; // столько ждём ответа ИИ, прежде чем сказать «Секунду, сэр»
 
     private readonly Dispatcher _ui = System.Windows.Application.Current.Dispatcher;
     private readonly object _lock = new();
@@ -40,7 +41,8 @@ public sealed partial class VoiceService : IDisposable
     private bool _stopFed;                   // в него уже шёл звук этой реплики
     private DateTime _stopAt;                // когда последний раз перебили (от двойного срабатывания)
     private int _dispatchGen;                // номер текущего ответа: оборванный ответ не трогает новое состояние
-    private WasapiCapture? _capture;
+    private IWaveIn? _capture;
+    private bool _echoCancelled; // микрофон с эхоподавлением: Капсулку можно перебить любой фразой
     private BufferedWaveProvider? _buffer;
     private ISampleProvider? _pipeline;
     private float[] _floats = new float[SampleRate];
@@ -241,6 +243,8 @@ public sealed partial class VoiceService : IDisposable
     private void OpenMicrophone()
     {
         CloseMicrophone();
+        if (App.Settings.EchoCancel && OpenEchoCancelled()) return;
+        _echoCancelled = false;
         MMDevice device = WasapiCapture.GetDefaultCaptureDevice(); // микрофон по умолчанию
         var capture = new WasapiCapture(device);
         var buffer = new BufferedWaveProvider(capture.WaveFormat)
@@ -276,6 +280,73 @@ public sealed partial class VoiceService : IDisposable
         _deviceId = device.ID;
         _lost = false;
         capture.StartRecording();
+    }
+
+    /// <summary>Открыть микрофон заново (включили или выключили эхоподавление).</summary>
+    public void RestartMicrophone()
+    {
+        if (State == VoiceState.Off || _starting) return;
+        if (Interlocked.Exchange(ref _reconnecting, 1) == 1) return;
+        try
+        {
+            OpenMicrophone();
+            ResetRecognizer();
+            Problem = null;
+        }
+        catch (Exception ex)
+        {
+            _lost = true; // переподключит WatchMicrophone
+            Problem = "Микрофон недоступен, пробую снова: " + ex.Message;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _reconnecting, 0);
+        }
+        _ui.BeginInvoke(() => Changed?.Invoke());
+    }
+
+    /// <summary>
+    /// Микрофон с эхоподавлением Windows: звук уже 16 кГц моно, а голос Капсулки из колонок из него вычтен.
+    /// Не получилось (старый драйвер, занятое устройство) — false, и открываем обычный микрофон.
+    /// </summary>
+    private bool OpenEchoCancelled()
+    {
+        var capture = new EchoCancelCapture();
+        try
+        {
+            var buffer = new BufferedWaveProvider(capture.WaveFormat)
+            {
+                DiscardOnBufferOverflow = true,
+                BufferDuration = TimeSpan.FromSeconds(3),
+                ReadFully = false,
+            };
+            capture.DataAvailable += (_, e) => OnAudio(e.Buffer, e.BytesRecorded);
+            capture.RecordingStopped += (_, e) =>
+            {
+                if (e.Exception == null || State == VoiceState.Off || !ReferenceEquals(_capture, capture)) return;
+                App.LogError(e.Exception);
+                _lost = true;
+                Problem = "Микрофон отключился, переподключаюсь…";
+                _ui.BeginInvoke(() => Changed?.Invoke());
+            };
+            _capture = capture;
+            _buffer = buffer;
+            _pipeline = buffer.ToSampleProvider();
+            _lost = false;
+            capture.StartRecording();
+            _deviceId = capture.DeviceId;
+            _echoCancelled = true;
+            App.LogVoice("Микрофон: с эхоподавлением");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            App.LogError(new InvalidOperationException("Эхоподавление недоступно — обычный микрофон", ex));
+            _capture = null;
+            try { capture.Dispose(); } catch { /* не открылся */ }
+            _echoCancelled = false;
+            return false;
+        }
     }
 
     /// <summary>
@@ -330,7 +401,7 @@ public sealed partial class VoiceService : IDisposable
 
     private void CloseMicrophone()
     {
-        WasapiCapture? c = _capture;
+        IWaveIn? c = _capture;
         _capture = null;
         if (c == null) return;
         try
@@ -925,7 +996,8 @@ public sealed partial class VoiceService : IDisposable
     /// <summary>Звук, пока Капсулка говорит: отдельный офлайн-распознаватель ждёт «стоп», «хватит» или имя.</summary>
     private void ListenForStop(int bytes)
     {
-        if (!App.Settings.WordInterrupt) return;
+        bool anyPhrase = _echoCancelled && App.Settings.EchoCancel; // своего голоса в микрофоне нет — перебивает любая фраза
+        if (!App.Settings.WordInterrupt && !anyPhrase) return;
         string text;
         lock (_lock)
         {
@@ -935,7 +1007,9 @@ public sealed partial class VoiceService : IDisposable
                 ? TextOf(_stopRecognizer.Result(), "text")
                 : TextOf(_stopRecognizer.PartialResult(), "partial");
         }
-        if (text.Length == 0 || (!StopWord().IsMatch(text) && !WakeWord().IsMatch(text))) return;
+        bool words = App.Settings.WordInterrupt && (StopWord().IsMatch(text) || WakeWord().IsMatch(text));
+        bool phrase = anyPhrase && text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 2;
+        if (text.Length == 0 || (!words && !phrase)) return;
         if ((DateTime.Now - _stopAt).TotalSeconds < 1.5) return;
         _stopAt = DateTime.Now;
         lock (_lock) _stopRecognizer?.Reset();
@@ -1000,12 +1074,31 @@ public sealed partial class VoiceService : IDisposable
             // ответ ИИ приходит по кусочкам: первое предложение начинает звучать, пока пишется остальное
             var sentences = Channel.CreateUnbounded<string>();
             Task? streaming = null;
+            Task filler = Task.CompletedTask; // «Секунду, сэр», если ответ задерживается; ответ начнётся после неё
+            bool answered = false;
+            async Task SpeakAfterFiller()
+            {
+                await filler;
+                if (gen != _dispatchGen) return;
+                await App.Speech.SpeakStreamAsync(sentences.Reader, said => Set(VoiceState.Speaking, said));
+            }
             void Speak(string sentence)
             {
                 if (State == VoiceState.Off || gen != _dispatchGen) return; // перебили — дальше не говорим
-                streaming ??= App.Speech.SpeakStreamAsync(sentences.Reader, said => Set(VoiceState.Speaking, said));
+                streaming ??= SpeakAfterFiller();
                 sentences.Writer.TryWrite(sentence);
             }
+            async void ThinkAloud()
+            {
+                await Task.Delay(ThinkingFillerMs);
+                if (answered || streaming != null || gen != _dispatchGen || State != VoiceState.Thinking) return;
+                if (!App.Settings.ThinkingFiller || App.Speech.IsSpeaking) return;
+                // только из кэша: мгновенно и бесплатно; не озвучена ещё — молчим
+                byte[]? clip = App.Speech.CachedClip(Personality.Pick(Personality.Thinking));
+                if (clip == null) return;
+                filler = App.Speech.PlayClipAsync(clip);
+            }
+            ThinkAloud();
 
             AssistantReply reply;
             try
@@ -1017,10 +1110,13 @@ public sealed partial class VoiceService : IDisposable
                 App.LogError(ex);
                 reply = new AssistantReply("Что-то пошло не так, сэр. Подробности в журнале ошибок.");
             }
+            answered = true;
             sentences.Writer.TryComplete();
 
             if (State == VoiceState.Off || gen != _dispatchGen) return;
             if (streaming != null) await streaming;
+            if (gen != _dispatchGen) return;
+            await filler; // заминка договаривает, потом ответ
             if (gen != _dispatchGen) return;
             if (!reply.Spoken && reply.Text.Length > 0)
             {

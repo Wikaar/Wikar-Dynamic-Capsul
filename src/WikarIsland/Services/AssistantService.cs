@@ -706,17 +706,6 @@ public sealed partial class AssistantService
             level = Math.Clamp(int.Parse(m.Groups[2].Value), 0, 100) / 100f;
         }
         else if ((m = Regex.Match(t, @"^(выключи|отключи|заглуши|убери|включи|верни)\s+звук\s+(?:в|у)\s+(.+)$")).Success)
-
-        // музыка — встроенный плеер (своя дорожка «… — музыка» в микшере), без переспросов «какую музыку»
-        if (AudioService.IsMusic(app))
-        {
-            string? music = App.Audio.SetAppVolume("музыка", level, delta, mute);
-            App.LogVoice($"  громкость музыки → {music ?? "музыка не играет"}");
-            if (music == null)
-                return level != null || mute != null ? new AssistantReply("Музыка сейчас не играет, сэр.", Silent: true) : null;
-            return new AssistantReply(App.Settings.VoiceAcknowledge ? music : "", Silent: true);
-        }
-        app = Regex.Replace(app, @"^(?:громкость|звук)\s+(?:в|у|для)?\s*", "").Trim(); // «сделай громкость дискорда на 20%»
         {
             app = m.Groups[2].Value;
             mute = m.Groups[1].Value is not ("включи" or "верни");
@@ -729,6 +718,17 @@ public sealed partial class AssistantService
         }
         if (app == null) return null;
         app = Regex.Replace(app, @"^(?:звук\s+|громкость\s+)?(?:в|у)\s+", "").Trim();
+
+        // музыка — встроенный плеер (своя дорожка «… — музыка» в микшере), без переспросов «какую музыку»
+        if (AudioService.IsMusic(app))
+        {
+            string? music = App.Audio.SetAppVolume("музыка", level, delta, mute);
+            App.LogVoice($"  громкость музыки → {music ?? "музыка не играет"}");
+            if (music == null)
+                return level != null || mute != null ? new AssistantReply("Музыка сейчас не играет, сэр.", Silent: true) : null;
+            return new AssistantReply(App.Settings.VoiceAcknowledge ? music : "", Silent: true);
+        }
+        app = Regex.Replace(app, @"^(?:громкость|звук)\s+(?:в|у|для)?\s*", "").Trim(); // «сделай громкость дискорда на 20%»
         if (Filler(app)) return null;
 
         // видео: во встроенном плеере — громкость самого плеера, в браузере — громкость браузера
@@ -742,9 +742,6 @@ public sealed partial class AssistantService
                     return new AssistantReply("", Silent: true);
                 case VideoControl.Target.Browser:
                     app = "браузер";
-    /// <summary>Программа или музыка, а не просто «сделай потише».</summary>
-    private static bool Target(string words) => !Filler(words) || AudioService.IsMusic(words);
-
                     break;
                 default:
                     return new AssistantReply("Сейчас никакое видео не открыто, сэр.", Silent: true);
@@ -763,6 +760,9 @@ public sealed partial class AssistantService
         await App.Vpn.SetModeAsync(tun ? "tun" : "proxy");
         if (!App.Vpn.IsConnected && !App.Vpn.IsBusy) await App.Vpn.ConnectAsync();
     }
+
+    /// <summary>Программа или музыка, а не просто «сделай потише».</summary>
+    private static bool Target(string words) => !Filler(words) || AudioService.IsMusic(words);
 
     /// <summary>«сделай чуть потише», «давай погромче» — это общая громкость, а не программа.</summary>
     private static bool Filler(string words) =>
@@ -1341,7 +1341,6 @@ public sealed partial class AssistantService
         return
             "Ты — Капсулка, голосовой ассистент на Windows-компьютере пользователя. " +
             // характер, тон и длина ответов — из файла личности (personality.md), правится пользователем
-            "«Громкость музыки на 20», «сделай музыку тише» — app_volume с app=\"музыка\" (это встроенный плеер), сразу, не переспрашивай, какую музыку. " +
             Personality.Character + " " +
             (ChatMode ? Personality.ChatRule : Personality.ShortRule) + " " +
             "Если просят рассказать подробнее, поболтать или поговорить — вызови chat_mode с on=true и отвечай развёрнуто; " +
@@ -1361,6 +1360,7 @@ public sealed partial class AssistantService
             "Видео YouTube (включить по названию, следующее, перемотка, скорость, качество, весь экран, мини-плеер) — только youtube. " +
             "Системные программы и разделы Windows (диспетчер задач, микшер громкости, службы, параметры Wi-Fi, автозагрузка и т. п.) — system_tool. " +
             "Громкость одной программы (Discord, браузер, игра) — app_volume, общая — set_volume. " +
+            "«Громкость музыки на 20», «сделай музыку тише» — app_volume с app=\"музыка\" (это встроенный плеер), сразу, не переспрашивай, какую музыку. " +
             "«Очисти корзину» — empty_recycle_bin: сначала спрашивает «да». «Освободи память» — free_memory, «закрой всё, кроме …» — close_all_except: оба сначала спрашивают «да». " +
             "В Discord и Slack к каналу, серверу или чату переходи через go_to_chat (голосовой канал так и подключается), " +
             "сообщение — app_type с enter=true. " +

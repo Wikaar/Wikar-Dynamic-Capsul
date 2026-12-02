@@ -1504,6 +1504,25 @@
                         <TextBlock x:Name="PersonalityStatus" Style="{StaticResource SetHint}" Margin="0,2,0,2" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
+                        <TextBlock Text="ДОЛГАЯ ПАМЯТЬ" Style="{StaticResource SetGroup}" Margin="4,14,0,6"/>
+                        <Border Style="{StaticResource SetCard}">
+                            <StackPanel>
+                        <TextBlock Style="{StaticResource SetHint}" Margin="0,2,0,6" TextWrapping="Wrap"
+                                   Text="«Капсулка, запомни, что …», «забудь, что …», «что ты обо мне помнишь». Память — обычные .md-файлы в общей папке Капсулы и Дока: её можно открыть в Obsidian («Открыть папку как хранилище») и править руками. Пароли, ключи и номера карт не сохраняются."/>
+                        <CheckBox x:Name="MemoryBox" Content="Помнить о вас и учитывать это в ответах" Style="{StaticResource SetCheck}" Click="Setting_Changed"/>
+                        <CheckBox x:Name="MemoryAutoBox" Style="{StaticResource SetCheck}" Click="Setting_Changed">
+                            <StackPanel>
+                                <TextBlock Text="Замечать самой после разговора" TextWrapping="Wrap"/>
+                                <TextBlock Text="Groq (маленькая модель, бесплатно) выбирает факты о вас во «Входящие». Команды вроде «открой Steam» не разбираются. Нужен ключ Groq" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <CheckBox x:Name="MemoryAskBox" Content="Важное переспрашивать голосом: «Сэр, запомнить, что вы …?»" Style="{StaticResource SetCheck}" Click="Setting_Changed"/>
+                        <WrapPanel Margin="0,4,0,0">
+                            <Button Style="{StaticResource SetButton}" Margin="0,0,6,6" Content="Открыть папку памяти" Click="MemoryFolder_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="MemoryStatus" Style="{StaticResource SetHint}" Margin="0,2,0,2" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
                         </StackPanel>
                         <StackPanel x:Name="SetSec_look" Tag="look" Visibility="Collapsed">
                         <TextBlock Text="Внешний вид" Style="{StaticResource SetTitle}"/>
@@ -2070,20 +2089,12 @@
                             </StackPanel>
                         </CheckBox>
                         <CheckBox x:Name="WatchDownloadsBox" Content="«Загрузка завершена» — файл из браузера, игра в Steam" Style="{StaticResource SetCheck}" Click="Setting_Changed"/>
-                        <CheckBox x:Name="NewsBriefBox" Style="{StaticResource SetCheck}" Click="Setting_Changed">
-                            <StackPanel>
-                                <TextBlock Text="Утренняя сводка новостей голосом" TextWrapping="Wrap"/>
-                                <TextBlock Text="Раз в день после указанного времени, когда вы за компьютером. Пересказ — ваш «мозг», заголовки — Google Новости" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                             </StackPanel>
-                        </CheckBox>
-                        <Grid Margin="0,4,0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="74"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Время" Style="{StaticResource SetHint}" VerticalAlignment="Center"/>
-                            <TextBox x:Name="NewsTimeBox" Grid.Column="1" Width="80" HorizontalAlignment="Left" Style="{StaticResource SetBox}" LostFocus="Setting_Changed"/>
-                        </Grid>
+                        </Border>
+                        <TextBlock Text="НОВОСТИ — ТОЛЬКО ПО ЗАПРОСУ" Style="{StaticResource SetGroup}" Margin="4,14,0,6"/>
+                        <Border Style="{StaticResource SetCard}">
+                            <StackPanel>
+                        <TextBlock Style="{StaticResource SetHint}" Margin="0,0,0,6" TextWrapping="Wrap" Text="Сама Капсулка новости не рассказывает. Скажите «Капсулка, расскажи новости» — перескажет по вашим темам; «что нового про ИИ за неделю» — по названной теме."/>
                         <Grid Margin="0,4,0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="74"/>

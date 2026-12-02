@@ -1308,9 +1308,8 @@ public partial class PanelWindow : Window
         WatchClaudeBox.IsChecked = s.WatchClaude;
         WatchClaudeCpuBox.IsChecked = s.WatchClaudeCpu;
         WatchDownloadsBox.IsChecked = s.WatchDownloads;
-        NewsBriefBox.IsChecked = s.NewsBrief;
-        NewsTimeBox.Text = s.NewsBriefTime;
         NewsTopicsBox.Text = s.NewsTopics;
+        LoadMemorySettings();
         LoadVoiceSettings();
         LoadGoogleSettings();
         VideoInIslandBox.IsChecked = s.VideoInIsland;
@@ -1385,11 +1384,11 @@ public partial class PanelWindow : Window
         s.WatchClaude = WatchClaudeBox.IsChecked == true;
         s.WatchClaudeCpu = WatchClaudeCpuBox.IsChecked == true;
         s.WatchDownloads = WatchDownloadsBox.IsChecked == true;
-        s.NewsBrief = NewsBriefBox.IsChecked == true;
-        if (TimeSpan.TryParse(NewsTimeBox.Text.Trim(), out TimeSpan briefAt) && briefAt < TimeSpan.FromDays(1))
-            s.NewsBriefTime = briefAt.ToString(@"hh\:mm");
-        NewsTimeBox.Text = s.NewsBriefTime;
         s.NewsTopics = NewsTopicsBox.Text.Trim();
+        s.MemoryEnabled = MemoryBox.IsChecked == true;
+        s.MemoryAuto = MemoryAutoBox.IsChecked == true;
+        s.MemoryAsk = MemoryAskBox.IsChecked == true;
+        LoadMemorySettings();
         if (!s.GameHud) App.Game.End();
 
         s.Save();

@@ -12,7 +12,7 @@ namespace WikarIsland.Services;
 
 /// <summary>
 /// Капсулка сама следит за компьютером и сама сообщает: Claude закончил работу (по уведомлению приложения Claude,
-/// по желанию — по нагрузке процесса), докачался файл, Steam установил игру, утренняя сводка новостей.
+/// по желанию — по нагрузке процесса), докачался файл, Steam установил игру. Новости — только по просьбе.
 /// Говорит голосом, но не в полноэкранной игре или видео и не в «Не беспокоить» — тогда остаётся только карточка.
 /// </summary>
 public sealed class WatchService
@@ -20,7 +20,6 @@ public sealed class WatchService
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly Queue<(string text, DateTime until)> _pending = new();
     private DateTime _claudeSaidAt = DateTime.MinValue;
-    private bool _briefRunning;
 
     // нагрузка приложения Claude
     private TimeSpan _claudeCpu;
@@ -123,44 +122,11 @@ public sealed class WatchService
         }
     }
 
-    // ---------- утренняя сводка ----------
-
-    private void WatchBrief()
-    {
-        AppSettings s = App.Settings;
-        if (!s.NewsBrief || _briefRunning) return;
-        string today = DateTime.Now.ToString("yyyy-MM-dd");
-        if (s.NewsBriefLast == today) return;
-        if (!TimeSpan.TryParse(s.NewsBriefTime, out TimeSpan at) || DateTime.Now.TimeOfDay < at) return;
-        // человек за компьютером (трогал мышь или клавиатуру за последнюю минуту) и не в игре
-        if (IdleSeconds() > 60 || !CanSpeak()) return;
-        _briefRunning = true;
-        s.NewsBriefLast = today;
-        s.Save();
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                string text = await AssistantService.NewsBriefAsync(s.NewsTopics, "day");
-                Say((DateTime.Now.Hour < 12 ? "Доброе утро, сэр. " : "Сэр, ") + "Сводка новостей. " + text, minutes: 10);
-            }
-            catch (Exception ex)
-            {
-                App.LogError(ex);
-            }
-            finally
-            {
-                _briefRunning = false;
-            }
-        });
-    }
-
     // ---------- как говорить ----------
 
     private void Tick()
     {
         WatchClaudeCpu();
-        WatchBrief();
         Flush();
     }
 
@@ -205,26 +171,8 @@ public sealed class WatchService
         return name.Length > 50 ? name[..50] : name.Length > 0 ? name : file;
     }
 
-    // ---------- простой ----------
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct LASTINPUTINFO
-    {
-        public uint cbSize;
-        public uint dwTime;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+    // ---------- окно Claude ----------
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-
-    /// <summary>Сколько секунд не трогали мышь и клавиатуру.</summary>
-    private static double IdleSeconds()
-    {
-        var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
-        if (!GetLastInputInfo(ref info)) return 0;
-        return unchecked((uint)Environment.TickCount - info.dwTime) / 1000.0;
-    }
 }

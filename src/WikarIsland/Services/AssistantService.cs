@@ -91,8 +91,29 @@ public sealed partial class AssistantService
         ["спотифай"] = "Spotify", ["дискорд"] = "Discord", ["вайбер"] = "Viber", ["зум"] = "Zoom", ["тимс"] = "Microsoft Teams",
     };
 
-    private Func<string>? _pending;      // действие, ждущее «да»
+    private Func<string>? _pendingAction;
+    private Func<string>? _pending       // действие, ждущее «да»; новое действие сбрасывает «мягкий» вопрос
+    {
+        get => _pendingAction;
+        set
+        {
+            _pendingAction = value;
+            _pendingNo = null;
+            _pendingSoft = false;
+        }
+    }
+    private Func<string>? _pendingNo;    // что сделать на «нет» (по умолчанию — «Отменил»)
+    private bool _pendingSoft;           // вопрос не про действие: на постороннюю фразу — просто выполняем её
     private DateTime _pendingUntil;
+
+    /// <summary>Вопрос «да/нет» не от команды (долгая память спрашивает «запомнить?»): ответ ловится как подтверждение.</summary>
+    public void AskPending(Func<string> yes, Func<string> no, int seconds)
+    {
+        _pending = yes;
+        _pendingNo = no;
+        _pendingSoft = true;
+        _pendingUntil = DateTime.Now.AddSeconds(seconds);
+    }
     private readonly List<JsonObject> _history = new();
     private DateTime _lastTalk;
 
@@ -148,8 +169,11 @@ public sealed partial class AssistantService
     }
 
     /// <param name="speak">Если задан — ответ ИИ отдаётся сюда по предложениям, пока ещё генерируется (голос начинает раньше).</param>
+    private string _spokenRaw = "";
+
     public async Task<AssistantReply> HandleAsync(string spoken, Action<string>? speak = null)
     {
+        _spokenRaw = spoken.Trim().TrimEnd('.', '!', '?');
         string text = Regex.Replace(spoken.ToLowerInvariant().Replace('ё', 'е'), @"[^\w\s:,.\-]", " ").Trim();
         text = Regex.Replace(text, @"\s+", " ");
         // имя помощника в начале (Капсулка, Капсуль, Капсула, Капс, Capsule) и точки по краям — не часть команды
@@ -162,10 +186,15 @@ public sealed partial class AssistantService
         if (_pending != null)
         {
             Func<string> action = _pending;
+            Func<string>? no = _pendingNo;
+            bool soft = _pendingSoft;
             _pending = null;
-            if (DateTime.Now <= _pendingUntil && Regex.IsMatch(text, @"^(да|да да|конечно|подтверждаю|давай|выполняй|ага|угу|так точно)\b"))
+            bool inTime = DateTime.Now <= _pendingUntil;
+            if (inTime && Regex.IsMatch(text, @"^(да|да да|конечно|подтверждаю|давай|выполняй|ага|угу|так точно|запомни|запоминай)\b"))
                 return new AssistantReply(action(), Silent: true);
-            if (DateTime.Now <= _pendingUntil) return new AssistantReply("Отменил, сэр.", Silent: true);
+            if (inTime && (!soft || Regex.IsMatch(text, @"^(нет|не надо|не нужно|не запоминай|не стоит|забудь|отмена|ни в коем)\b")))
+                return new AssistantReply(no?.Invoke() ?? "Отменил, сэр.", Silent: true);
+            // посторонняя фраза на мягкий вопрос — это новая команда, выполняем как обычно
         }
 
         App.LogVoice($"Команда: «{spoken}»");
@@ -386,6 +415,23 @@ public sealed partial class AssistantService
                 return new AssistantReply("Не понял, когда напомнить. Скажите, например: напомни через двадцать минут проверить духовку.");
             App.Reminders.Add(what.Length > 0 ? char.ToUpper(what[0]) + what[1..] : "Напоминание", due, repeat);
             return new AssistantReply($"Напомню {CommandService.FormatDue(due)}.", Silent: true);
+        }
+        // долгая память: «запомни, что …», «забудь, что …», «что ты обо мне помнишь»
+        if (LongMemory.Enabled)
+        {
+            if ((m = Regex.Match(t, @"^(запомни|запомните|запоминай)\s*,?\s*(.+)$")).Success)
+            {
+                // имена и названия — с большой буквы, как распознал слух, а не из нижнего регистра команды
+                Match raw = Regex.Match(_spokenRaw, @"(?:^|[\s,.!])(?:запомни|запомните|запоминай)\b\s*,?\s*(.+)$", RegexOptions.IgnoreCase);
+                return new AssistantReply(LongMemory.Remember(raw.Success ? raw.Groups[1].Value : m.Groups[2].Value), Silent: true);
+            }
+            if (Regex.IsMatch(t, @"^забудь\s+(вс[её]|все обо мне|всю память)$"))
+                return Confirm("Стереть всю долгую память?", LongMemory.ForgetAll);
+            if ((m = Regex.Match(t, @"^(забудь|забудьте|удали из памяти)\s*,?\s*(?:(?:то что|что|про|об|о)\s+)?(.+)$")).Success)
+                return new AssistantReply(LongMemory.Forget(m.Groups[2].Value), Silent: true);
+            if (Regex.IsMatch(t, @"^(что|чего) (ты )?(обо мне |про меня )?(помнишь|знаешь|запомнил\w*)( обо мне| про меня)?$")
+                || Regex.IsMatch(t, @"^что (у тебя )?в (твоей )?памяти$"))
+                return new AssistantReply(LongMemory.Recall());
         }
         if ((m = Regex.Match(t, @"^(запиши|заметка|запомни)\s+(.+)$")).Success)
         {
@@ -1284,6 +1330,7 @@ public sealed partial class AssistantService
             "если программа не открыта — open_app; затем app_click по надписи кнопки; не нашлось — возьми точное название из списка в ответе; " +
             "для поиска — app_keys ctrl+f (или клик по полю поиска), app_type с текстом и enter. Музыку на паузу и следующий трек — media-команды. " +
             "Выключение и перезагрузку без задержки делай только через инструмент power — он сам спросит подтверждение. " +
+            LongMemory.PromptBlock() + " " +
             $"Сейчас {DateTime.Now:dddd, d MMMM yyyy, HH:mm}. " +
             (games.Length > 0 ? $"Установленные игры: {games}. " : "") +
             "Распознавание часто путает названия программ с похожими словами (например, «дискомфорт» — это Discord): " +
@@ -1432,7 +1479,14 @@ public sealed partial class AssistantService
             Fn("reminder", "Напоминание.",
                 new JsonObject { ["text"] = Str("О чём напомнить"), ["at"] = Str("Время ЧЧ:ММ сегодня/завтра"), ["in_minutes"] = Num("Или через сколько минут") }, "text"),
             Fn("screenshot", "Скриншот.", new JsonObject { ["full"] = Bool("Весь экран (иначе выделить область)") }),
-            Fn("note", "Сохранить заметку.", new JsonObject { ["text"] = Str("Текст") }, "text"),
+            Fn("note", "Сохранить заметку («запиши», «заметка»). Факты о пользователе («запомни, что я …») — не сюда, а в remember.",
+                new JsonObject { ["text"] = Str("Текст") }, "text"),
+            Fn("remember", "Долгая память: запомнить факт о пользователе по его просьбе («запомни, что я люблю джаз»). " +
+                    "Коротко, от третьего лица: «любит джаз», «дочь зовут Олеся». Сам без просьбы не вызывай.",
+                new JsonObject { ["fact"] = Str("Факт") }, "fact"),
+            Fn("forget", "Долгая память: забыть факт по просьбе («забудь, что я живу в Шверине»).",
+                new JsonObject { ["what"] = Str("Что забыть — ключевые слова") }, "what"),
+            Fn("recall", "Долгая память: что ты помнишь о пользователе («что ты обо мне помнишь»).", new JsonObject()),
             Fn("power", "Питание ПК. Без задержки выключение и перезагрузка требуют подтверждения пользователя.",
                 new JsonObject { ["action"] = Enum("Действие", "shutdown", "restart", "sleep", "lock", "cancel"), ["delay_minutes"] = Num("Через сколько минут") }, "action"),
             Fn("system_info", "Загрузка и температура процессора, видеокарты, память.", new JsonObject()),
@@ -1644,6 +1698,12 @@ public sealed partial class AssistantService
             case "screenshot":
                 App.Panel.Screenshot(full: B("full"));
                 return "Готово";
+            case "remember":
+                return LongMemory.Remember(S("fact"));
+            case "forget":
+                return LongMemory.Forget(S("what"));
+            case "recall":
+                return LongMemory.Recall();
             case "note":
             {
                 Note note = App.Notes.Create();
@@ -1814,6 +1874,7 @@ public sealed partial class AssistantService
         splitter?.Flush();
         bool spoken2 = splitter?.Emitted == true;
         if (answer.Length == 0) answer = "Готово, сэр.";
+        LongMemory.Turn(spoken, answer);
         _history.Add(user);
         _history.Add(new JsonObject { ["role"] = "assistant", ["content"] = answer });
         while (_history.Count > 6) _history.RemoveAt(0);

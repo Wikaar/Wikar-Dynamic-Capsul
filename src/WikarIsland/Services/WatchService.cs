@@ -130,6 +130,17 @@ public sealed class WatchService
         Flush();
     }
 
+    /// <summary>Сказать самой (монитор изменений, задания по расписанию) — когда можно, как остальные сообщения.</summary>
+    public void Announce(string text, int minutes = 2) => Say(text, minutes);
+
+    /// <summary>Карточка над глазами / в капсуле.</summary>
+    public void Notify(string app, string title, string body)
+    {
+        void Show() => Card(app, title, body);
+        if (App.Panel.Dispatcher.CheckAccess()) Show();
+        else App.Panel.Dispatcher.BeginInvoke(Show);
+    }
+
     /// <summary>Сказать, когда можно: не перебиваем разговор с Капсулкой, в игре и «Не беспокоить» — молчим.</summary>
     private void Say(string text, int minutes = 2)
     {

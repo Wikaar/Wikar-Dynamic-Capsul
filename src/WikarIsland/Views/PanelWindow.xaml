@@ -2105,6 +2105,13 @@
                         </Grid>
                             </StackPanel>
                         </Border>
+                        <TextBlock Text="СЛЕЖЕНИЕ И ЗАДАНИЯ ПО РАСПИСАНИЮ" Style="{StaticResource SetGroup}" Margin="4,14,0,6"/>
+                        <Border Style="{StaticResource SetCard}">
+                            <StackPanel>
+                        <TextBlock Style="{StaticResource SetHint}" Margin="0,0,0,6" TextWrapping="Wrap" Text="Голосом: «следи за релизами Wikaar/Capsul-Dock», «следи за ценой Cyberpunk в Steam» — проверяет раз в час и говорит, когда изменилось. «Каждую пятницу в пять расскажи новости про ИИ за неделю», «по будням в 8:30 включи радио» — выполняет сама. Убрать — «больше не следи за …», «удали задание про …» или крестиком."/>
+                        <StackPanel x:Name="AutoTasksList"/>
+                            </StackPanel>
+                        </Border>
 
                         </StackPanel>
                         <StackPanel x:Name="SetSec_focus" Tag="focus" Visibility="Collapsed">

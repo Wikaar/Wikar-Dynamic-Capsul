@@ -1178,6 +1178,7 @@ public sealed partial class AssistantService
         "add_task" => await AddTaskToolAsync(args),
         "research" => StartResearch(args),
         "news" => await NewsToolAsync(args),
+        "monitor" => await MonitorToolAsync(args),
         "write_document" => OfficeDocs.Write(args["title"]?.ToString() ?? "", args["text"]?.ToString() ?? ""),
         "document" => await OfficeDocs.ActionAsync(args["action"]?.ToString() ?? "open"),
         _ => RunTool(name, args),
@@ -1235,6 +1236,20 @@ public sealed partial class AssistantService
         return $"Запущено: {e.Name}, но окно пока не появилось — подожди и проверь list_windows";
     }
 
+    /// <summary>Монитор изменений: релизы GitHub и цены Steam.</summary>
+    private static async Task<string> MonitorToolAsync(JsonObject args)
+    {
+        string action = args["action"]?.ToString() ?? "list";
+        string kind = args["kind"]?.ToString() ?? "github";
+        string target = args["target"]?.ToString() ?? "";
+        return action switch
+        {
+            "add" => await AutoTasks.AddWatchAsync(kind, target),
+            "remove" => AutoTasks.Remove(target, schedule: false),
+            _ => AutoTasks.ListWatches(),
+        };
+    }
+
     private static async Task<string> PlayMusicToolAsync(JsonObject args)
     {
         string service = args["service"]?.ToString() switch
@@ -1267,7 +1282,7 @@ public sealed partial class AssistantService
     /// <summary>Выполнить инструмент по просьбе Gemini Live (в потоке интерфейса); музыка — с ожиданием и проверкой.</summary>
     public async Task<string> RunLiveToolAsync(string name, JsonObject args)
     {
-        string result = name is "play_music" or "open_app" or "find_files" or "program_files" or "youtube" or "radio" or "write_document" or "document" or "research" or "news"
+        string result = name is "play_music" or "open_app" or "find_files" or "program_files" or "youtube" or "radio" or "write_document" or "document" or "research" or "news" or "monitor"
             ? await RunToolAsync(name, args) : RunLiveTool(name, args);
         App.LogVoice($"  Live → {name}({args.ToJsonString()}) = {result[..Math.Min(result.Length, 300)]}");
         return result;
@@ -1330,6 +1345,8 @@ public sealed partial class AssistantService
             "если программа не открыта — open_app; затем app_click по надписи кнопки; не нашлось — возьми точное название из списка в ответе; " +
             "для поиска — app_keys ctrl+f (или клик по полю поиска), app_type с текстом и enter. Музыку на паузу и следующий трек — media-команды. " +
             "Выключение и перезагрузку без задержки делай только через инструмент power — он сам спросит подтверждение. " +
+            "Следить за изменением (новый релиз репозитория GitHub, цена игры в Steam) — monitor; повторяющиеся задания " +
+            "(«каждую пятницу в пять расскажи новости») — schedule; разовое напоминание — reminder. " +
             LongMemory.PromptBlock() + " " +
             $"Сейчас {DateTime.Now:dddd, d MMMM yyyy, HH:mm}. " +
             (games.Length > 0 ? $"Установленные игры: {games}. " : "") +
@@ -1481,6 +1498,25 @@ public sealed partial class AssistantService
             Fn("screenshot", "Скриншот.", new JsonObject { ["full"] = Bool("Весь экран (иначе выделить область)") }),
             Fn("note", "Сохранить заметку («запиши», «заметка»). Факты о пользователе («запомни, что я …») — не сюда, а в remember.",
                 new JsonObject { ["text"] = Str("Текст") }, "text"),
+            Fn("monitor", "Монитор изменений: следить и самой сказать, когда изменилось. «Следи за релизами Wikaar/Capsul-Dock» — kind=github, " +
+                    "«следи за ценой Cyberpunk в Steam» — kind=steam. remove — перестать следить (target — ключевые слова или all), list — за чем слежу.",
+                new JsonObject
+                {
+                    ["action"] = Enum("Действие", "add", "remove", "list"),
+                    ["kind"] = Enum("За чем", "github", "steam"),
+                    ["target"] = Str("github: владелец/репозиторий; steam: название игры; remove: ключевые слова или all"),
+                }, "action"),
+            Fn("schedule", "Задания по расписанию, повторяются: «каждую пятницу в пять расскажи новости про ИИ за неделю», «по будням в 8:30 включи радио». " +
+                    "В нужное время task выполняется, как будто пользователь сказал это тебе. Разовое «напомни» — это reminder, не сюда. " +
+                    "remove — удалить (what — ключевые слова или all), list — какие есть.",
+                new JsonObject
+                {
+                    ["action"] = Enum("Действие", "add", "remove", "list"),
+                    ["task"] = Str("Что сделать — фраза-команда, как её сказал бы пользователь: «расскажи новости про ИИ за неделю»"),
+                    ["time"] = Str("Время ЧЧ:ММ, 24 часа («в пять вечера» — 17:00)"),
+                    ["days"] = Str("daily, weekdays, weekend или дни через запятую: mon,tue,wed,thu,fri,sat,sun"),
+                    ["what"] = Str("Для remove: ключевые слова или all"),
+                }, "action"),
             Fn("remember", "Долгая память: запомнить факт о пользователе по его просьбе («запомни, что я люблю джаз»). " +
                     "Коротко, от третьего лица: «любит джаз», «дочь зовут Олеся». Сам без просьбы не вызывай.",
                 new JsonObject { ["fact"] = Str("Факт") }, "fact"),
@@ -1698,6 +1734,13 @@ public sealed partial class AssistantService
             case "screenshot":
                 App.Panel.Screenshot(full: B("full"));
                 return "Готово";
+            case "schedule":
+                return S("action") switch
+                {
+                    "add" => AutoTasks.AddSchedule(S("task"), S("time"), S("days")),
+                    "remove" => AutoTasks.Remove(S("what").Length > 0 ? S("what") : S("task"), schedule: true),
+                    _ => AutoTasks.ListSchedule(),
+                };
             case "remember":
                 return LongMemory.Remember(S("fact"));
             case "forget":

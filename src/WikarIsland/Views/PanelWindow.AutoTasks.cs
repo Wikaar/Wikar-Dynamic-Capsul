@@ -19,12 +19,14 @@ public partial class PanelWindow
         }
         AutoTasksList.Children.Clear();
         foreach (WatchItem w in AutoTasks.Watches)
-            AddAutoTaskRow(w.Id, w.Kind == "steam" ? $"Цена «{w.Name}» в Steam — {w.Value}" : $"Релизы {w.Name} — {w.Value}");
+            AddAutoTaskRow(w.Id, Cap(AutoTasks.Describe(w)));
         foreach (ScheduleItem t in AutoTasks.Schedule)
-            AddAutoTaskRow(t.Id, AutoTasks.Describe(t));
+            AddAutoTaskRow(t.Id, Cap(AutoTasks.Describe(t)));
         if (AutoTasksList.Children.Count == 0)
             AutoTasksList.Children.Add(new TextBlock { Text = "Пока ничего.", Style = (Style)FindResource("SetHint") });
     }
+
+    private static string Cap(string s) => s.Length > 0 ? char.ToUpper(s[0]) + s[1..] : s;
 
     private void AddAutoTaskRow(string id, string text)
     {

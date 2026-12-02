@@ -81,11 +81,13 @@ public sealed partial class AssistantService
             // думать по минимуму — голосовой ответ не ждёт; температуру новые модели Claude не принимают
             ["output_config"] = new JsonObject { ["effort"] = "low" },
         };
-        // Haiku размышления выключаются целиком, Sonnet — только перед ответом; у Opus/Fable выключить нельзя
-        if (model.Contains("haiku", StringComparison.OrdinalIgnoreCase))
-            body["thinking"] = new JsonObject { ["type"] = "disabled" };
-        else if (model.Contains("sonnet", StringComparison.OrdinalIgnoreCase))
+        // Haiku 5.5 / Sonnet 5 / Opus 5 размышления выключаются целиком, Sonnet 5.5 — только перед ответом («disabled» отвергает);
+        // Opus 5.5 и Fable выключить нельзя; модели 4.x и так не думают без запроса — им ничего не шлём
+        string m = model.ToLowerInvariant();
+        if (m.Contains("sonnet-5-5"))
             body["thinking"] = new JsonObject { ["type"] = "between_tools" };
+        else if (m.Contains("haiku-5") || m.Contains("sonnet-5") || Regex.IsMatch(m, @"opus-5(?!-5)"))
+            body["thinking"] = new JsonObject { ["type"] = "disabled" };
 
         // личность Капсулки и список инструментов одинаковы в каждом запросе — кэшируем (чтение из кэша в 10 раз дешевле)
         if (system.Length > 0)

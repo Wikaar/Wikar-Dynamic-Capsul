@@ -84,7 +84,9 @@ public sealed partial class AssistantService
                 }
                 ShellHelper.Open(file);
                 string voice = r.Voice.Length > 0 ? r.Voice : "Главное — в отчёте.";
-                await App.Speech.SpeakAsync($"Сэр, исследование готово. {voice} Полный отчёт открыл в браузере и сохранил в заметки.");
+                // как остальные сообщения «сама»: не перебивает разговор, в игре и «Не беспокоить» ждёт
+                App.Watch.Announce($"Сэр, исследование готово. {voice} Полный отчёт открыл в браузере и сохранил в заметки.", minutes: 60);
+                await Task.CompletedTask;
             });
         }
         catch (Exception ex)
@@ -94,7 +96,7 @@ public sealed partial class AssistantService
                 : ex.Message.Contains("credit balance", StringComparison.OrdinalIgnoreCase) ? "на балансе Claude кончились деньги"
                 : ex is TaskCanceledException ? "сервер слишком долго не отвечал"
                 : "ошибка связи";
-            _ = App.Panel.Dispatcher.InvokeAsync(() => App.Speech.SpeakAsync($"Сэр, исследование не удалось: {why}. Подробности в журнале."));
+            App.Watch.Announce($"Сэр, исследование не удалось: {why}. Подробности в журнале.", minutes: 30);
         }
         finally
         {

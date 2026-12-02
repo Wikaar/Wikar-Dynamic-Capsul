@@ -29,6 +29,7 @@ public sealed class SystemSnapshot
     public double RamTotalGb { get; init; }
     public List<TempSensor> Temperatures { get; init; } = new();
     public bool IsAdmin { get; init; }
+    public bool ExternalSensors { get; init; } // температура и частота — от помощника CapsulSensors
 }
 
 /// <summary>
@@ -37,10 +38,16 @@ public sealed class SystemSnapshot
 /// </summary>
 public sealed class SystemMonitorService : IDisposable
 {
-    private readonly object _lock = new();
+    private readonly object _lock = new();      // кто держит опрос и таймер — берётся из UI, только на мгновение
+    private readonly object _pollLock = new();  // сам опрос: первое открытие датчиков — пара секунд, UI его не ждёт
     private Computer? _computer;
     private Timer? _timer;
-    private bool _opening;
+
+    /// <summary>
+    /// Показания со стороны (в Доке — помощник CapsulSensors с правами администратора): температура, частота и мощность CPU/GPU,
+    /// которых без прав не видно. null — помощника нет, берём своё.
+    /// </summary>
+    public static Func<(ChipStats? cpu, ChipStats? gpu)?>? External;
 
     public SystemSnapshot? Current { get; private set; }
     public event Action? Updated;
@@ -80,14 +87,12 @@ public sealed class SystemMonitorService : IDisposable
 
     private void Poll()
     {
-        if (!Monitor.TryEnter(_lock)) return; // прошлый опрос ещё идёт
+        if (!Monitor.TryEnter(_pollLock)) return; // прошлый опрос ещё идёт
         try
         {
             if (_computer == null)
             {
-                if (_opening) return;
-                _opening = true;
-                _computer = new Computer
+                var computer = new Computer
                 {
                     IsCpuEnabled = true,
                     IsGpuEnabled = true,
@@ -95,11 +100,12 @@ public sealed class SystemMonitorService : IDisposable
                     IsMotherboardEnabled = true,
                     IsStorageEnabled = true,
                 };
-                _computer.Open(); // первый раз — пара секунд
+                computer.Open(); // первый раз — пара секунд; не открылось — попробуем на следующем такте
+                _computer = computer;
             }
 
             foreach (IHardware hw in _computer.Hardware) UpdateDeep(hw);
-            Current = Read(_computer);
+            Current = WithExternal(Read(_computer));
             Updated?.Invoke();
         }
         catch (Exception ex)
@@ -108,8 +114,51 @@ public sealed class SystemMonitorService : IDisposable
         }
         finally
         {
-            Monitor.Exit(_lock);
+            Monitor.Exit(_pollLock);
         }
+    }
+
+    /// <summary>Чего нет у себя (температура CPU без прав администратора) — дополняем показаниями помощника.</summary>
+    private static SystemSnapshot WithExternal(SystemSnapshot snap)
+    {
+        (ChipStats? cpu, ChipStats? gpu)? ext;
+        try
+        {
+            ext = External?.Invoke();
+        }
+        catch
+        {
+            ext = null;
+        }
+        if (ext is not { } e) return snap;
+        return new SystemSnapshot
+        {
+            Cpu = Merge(snap.Cpu, e.cpu),
+            Gpu = Merge(snap.Gpu, e.gpu),
+            RamUsedGb = snap.RamUsedGb,
+            RamTotalGb = snap.RamTotalGb,
+            Temperatures = snap.Temperatures.Count > 0 || e.cpu?.Temperature is not { } t
+                ? snap.Temperatures
+                : new List<TempSensor> { new(e.cpu!.Name, "CPU", t) },
+            IsAdmin = snap.IsAdmin,
+            ExternalSensors = true,
+        };
+    }
+
+    private static ChipStats? Merge(ChipStats? own, ChipStats? ext)
+    {
+        if (ext == null) return own;
+        if (own == null) return ext;
+        return new ChipStats
+        {
+            Name = own.Name.Length > 0 ? own.Name : ext.Name,
+            Load = own.Load ?? ext.Load,
+            Temperature = own.Temperature ?? ext.Temperature,
+            ClockMHz = own.ClockMHz ?? ext.ClockMHz,
+            Power = own.Power ?? ext.Power,
+            MemoryUsedGb = own.MemoryUsedGb ?? ext.MemoryUsedGb,
+            MemoryTotalGb = own.MemoryTotalGb ?? ext.MemoryTotalGb,
+        };
     }
 
     private static void UpdateDeep(IHardware hw)
@@ -229,7 +278,7 @@ public sealed class SystemMonitorService : IDisposable
     public void Dispose()
     {
         Stop();
-        lock (_lock)
+        lock (_pollLock)
         {
             try { _computer?.Close(); } catch { }
             _computer = null;

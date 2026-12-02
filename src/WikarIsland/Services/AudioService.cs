@@ -162,7 +162,9 @@ public sealed class AudioService
                             names[pid] = n;
                         }
                         if (n.process.Length == 0) continue;
-                        list.Add((s, new AppAudio(pid, n.process, n.title.Length > 0 ? n.title : s.DisplayName, s.SimpleAudioVolume.Volume, s.SimpleAudioVolume.Mute)));
+                        string title = n.title.Length > 0 ? n.title : s.DisplayName;
+                        if (pid == Environment.ProcessId && OwnLabel(s) is { } own) title = own; // «… — музыка» / «… — голос»
+                        list.Add((s, new AppAudio(pid, n.process, title, s.SimpleAudioVolume.Volume, s.SimpleAudioVolume.Mute)));
                     }
                     catch
                     {
@@ -196,7 +198,7 @@ public sealed class AudioService
     /// <summary>Какие программы сейчас могут звучать — для ИИ.</summary>
     public string DescribeApps()
     {
-        List<AppAudio> apps = Sessions().Select(x => x.info).GroupBy(a => a.ProcessName, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        List<AppAudio> apps = Sessions().Select(x => x.info).GroupBy(a => a.ProcessName + "|" + a.Title, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
         if (apps.Count == 0) return "Сейчас ни у одной программы нет звука.";
         return "Программы со звуком: " + string.Join(", ", apps.Select(a =>
             $"{(a.Title.Length > 0 ? a.Title : a.ProcessName)} {Math.Round(a.Volume * 100)}%" + (a.Muted ? " (без звука)" : "")));
@@ -230,7 +232,7 @@ public sealed class AudioService
             }
         }
         AppAudio first = found[0].info;
-        string name = first.Title.Length > 0 ? first.Title : first.ProcessName;
+        string name = IsMusic(app) ? "Музыка" : first.Title.Length > 0 ? first.Title : first.ProcessName;
         if (mute == true) return $"{name}: звук выключен.";
         if (mute == false && level == null && delta == null) return $"{name}: звук включён.";
         return $"{name}: громкость {Math.Round(result * 100)}%.";
@@ -239,6 +241,7 @@ public sealed class AudioService
     private static List<(AudioSessionControl, AppAudio)> Match(List<(AudioSessionControl session, AppAudio info)> all, string app)
     {
         string a = app.Trim().ToLowerInvariant();
+        if (IsMusic(a)) return MusicSessions(all);
         if (System.Text.RegularExpressions.Regex.IsMatch(a, @"^(браузер\w*|интернет\w*)$"))
             return all.Where(x => BrowserProcesses.Contains(x.info.ProcessName, StringComparer.OrdinalIgnoreCase)).ToList();
         if (System.Text.RegularExpressions.Regex.IsMatch(a, @"^(игр\w*)$") && App.Game.Active && App.Game.Pid > 0)
@@ -263,6 +266,107 @@ public sealed class AudioService
         }
         if (bestProcess == null || best < 0.75) return new List<(AudioSessionControl, AppAudio)>();
         return all.Where(x => x.info.ProcessName.Equals(bestProcess, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    // ---------- своя музыка в микшере: подпись дорожки и «громкость музыки на 20» ----------
+
+    /// <summary>Подпись дорожки встроенного плеера (Яндекс Музыка, радио) в микшере громкости Windows.</summary>
+    public const string MusicLabel = "Капсула — музыка";
+
+    /// <summary>Подпись дорожки голоса.</summary>
+    public const string VoiceLabel = "Капсула — голос";
+
+    private static readonly System.Text.RegularExpressions.Regex MusicWord = new(
+        @"^(?:(?:вс[юяе]|эт[уао]|мою|моя|наш[уа]|встроенн\w*|плеер\w*|громкость|звук|в|у|для)\s+)*(?:музык\w*|музон\w*|радио|песн[июяе]\w*|трек\w*|music)$");
+
+    /// <summary>«музыка», «музыки», «радио», «песню», «всю музыку» — значит, встроенный плеер.</summary>
+    public static bool IsMusic(string app) => MusicWord.IsMatch(app.Trim().ToLowerInvariant());
+
+    private static string? OwnLabel(AudioSessionControl s)
+    {
+        try
+        {
+            string name = s.DisplayName ?? "";
+            return name == MusicLabel || name == VoiceLabel ? name : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Музыка: своя дорожка встроенного плеера, а если её ещё нет — YouTube Music во встроенном браузере,
+    /// потом сторонние плееры (Spotify, AIMP…). Голос Капсулки сюда не попадает.
+    /// </summary>
+    private static List<(AudioSessionControl, AppAudio)> MusicSessions(List<(AudioSessionControl session, AppAudio info)> all)
+    {
+        int self = Environment.ProcessId;
+        var own = all.Where(x => x.info.ProcessId == self && x.info.Title == MusicLabel).ToList();
+        if (own.Count > 0) return own;
+        var web = all.Where(x => x.info.ProcessName.Equals(WebViewProcess, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (web.Count > 0) return web;
+        return all.Where(x => PlayerProcesses.Contains(x.info.ProcessName, StringComparer.OrdinalIgnoreCase)).ToList();
+    }
+
+    private string? _labelCandidate;
+    private string? _labelCandidateLabel;
+
+    /// <summary>
+    /// У программы две дорожки — голос и встроенный плеер, а Windows подписывает обе заголовком окна.
+    /// Какая из них какая, слышно по звуку: звучит только музыка — звучащая дорожка музыкальная,
+    /// говорит только Капсулка — голосовая. Подпись ставим один раз и только если так было две проверки подряд
+    /// (короткий сигнал таймера не перепутаем с музыкой). Вызывать раз в пару секунд.
+    /// </summary>
+    public void LabelOwnSessions(bool music, bool voice)
+    {
+        if (music == voice)
+        {
+            _labelCandidate = null;
+            return;
+        }
+        string label = music ? MusicLabel : VoiceLabel;
+        int self = Environment.ProcessId;
+        try
+        {
+            foreach (MMDevice d in _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            {
+                AudioSessionManager manager = d.AudioSessionManager;
+                manager.RefreshSessions();
+                SessionCollection sessions = manager.Sessions;
+                for (int i = 0; i < sessions.Count; i++)
+                {
+                    AudioSessionControl s = sessions[i];
+                    try
+                    {
+                        if (s.IsSystemSoundsSession || (int)s.GetProcessID != self || (int)s.State != 1) continue; // 1 — сейчас звучит
+                        if (OwnLabel(s) != null) continue; // уже подписана
+                        if (s.AudioMeterInformation.MasterPeakValue < 0.001f) continue; // тишина
+                        string id = s.GetSessionInstanceIdentifier;
+                        if (_labelCandidate == id && _labelCandidateLabel == label)
+                        {
+                            s.DisplayName = label;
+                            _labelCandidate = null;
+                        }
+                        else
+                        {
+                            _labelCandidate = id;
+                            _labelCandidateLabel = label;
+                        }
+                        return; // по одной дорожке за проверку
+                    }
+                    catch
+                    {
+                        // сессия закрылась
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            App.LogError(ex);
+        }
+        _labelCandidate = null;
     }
 
     // ---------- приглушение музыки, пока Капсулка говорит ----------

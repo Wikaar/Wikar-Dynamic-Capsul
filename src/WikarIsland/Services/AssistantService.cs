@@ -683,7 +683,7 @@ public sealed partial class AssistantService
         float? level = null, delta = null;
         bool? mute = null;
         if ((m = Regex.Match(t, @"^(?:сделай\s+|сделать\s+)?(?:звук\s+(?:в|у)\s+)?(.+?)\s+(потише|погромче|тише|громче)$")).Success
-            && !Filler(m.Groups[1].Value))
+            && Target(m.Groups[1].Value))
         {
             app = m.Groups[1].Value;
             delta = m.Groups[2].Value.Contains("тише") ? -0.15f : 0.15f;
@@ -693,18 +693,30 @@ public sealed partial class AssistantService
             app = m.Groups[2].Value;
             delta = m.Groups[1].Value.Contains("тише") ? -0.15f : 0.15f;
         }
-        else if ((m = Regex.Match(t, @"^(?:громкость|звук)\s+(?:в|у|для)?\s*(.+?)\s+(?:на\s+)?(\d{1,3})(?:\s*процент\w*)?$")).Success
-                 && !Filler(m.Groups[1].Value))
+        else if ((m = Regex.Match(t, @"^(?:громкость|звук)\s+(?:в|у|для)?\s*(.+?)\s+(?:на\s+)?(\d{1,3})(?:\s*(?:процент\w*|%))?$")).Success
+                 && Target(m.Groups[1].Value))
         {
             app = m.Groups[1].Value;
             level = Math.Clamp(int.Parse(m.Groups[2].Value), 0, 100) / 100f;
         }
-        else if ((m = Regex.Match(t, @"^(?:сделай|поставь)\s+(.+?)\s+(?:на\s+)?(\d{1,3})\s*(?:процент\w*|%)$")).Success)
+        else if ((m = Regex.Match(t, @"^(?:сделай|поставь|убавь|выставь)\s+(.+?)\s+(?:на\s+|до\s+)?(\d{1,3})\s*(?:процент\w*|%)$")).Success
+                 || ((m = Regex.Match(t, @"^(?:сделай|поставь|убавь|выставь)\s+(.+?)\s+(?:на\s+|до\s+)?(\d{1,3})$")).Success && AudioService.IsMusic(m.Groups[1].Value)))
         {
             app = m.Groups[1].Value;
             level = Math.Clamp(int.Parse(m.Groups[2].Value), 0, 100) / 100f;
         }
         else if ((m = Regex.Match(t, @"^(выключи|отключи|заглуши|убери|включи|верни)\s+звук\s+(?:в|у)\s+(.+)$")).Success)
+
+        // музыка — встроенный плеер (своя дорожка «… — музыка» в микшере), без переспросов «какую музыку»
+        if (AudioService.IsMusic(app))
+        {
+            string? music = App.Audio.SetAppVolume("музыка", level, delta, mute);
+            App.LogVoice($"  громкость музыки → {music ?? "музыка не играет"}");
+            if (music == null)
+                return level != null || mute != null ? new AssistantReply("Музыка сейчас не играет, сэр.", Silent: true) : null;
+            return new AssistantReply(App.Settings.VoiceAcknowledge ? music : "", Silent: true);
+        }
+        app = Regex.Replace(app, @"^(?:громкость|звук)\s+(?:в|у|для)?\s*", "").Trim(); // «сделай громкость дискорда на 20%»
         {
             app = m.Groups[2].Value;
             mute = m.Groups[1].Value is not ("включи" or "верни");
@@ -730,6 +742,9 @@ public sealed partial class AssistantService
                     return new AssistantReply("", Silent: true);
                 case VideoControl.Target.Browser:
                     app = "браузер";
+    /// <summary>Программа или музыка, а не просто «сделай потише».</summary>
+    private static bool Target(string words) => !Filler(words) || AudioService.IsMusic(words);
+
                     break;
                 default:
                     return new AssistantReply("Сейчас никакое видео не открыто, сэр.", Silent: true);
@@ -1326,6 +1341,7 @@ public sealed partial class AssistantService
         return
             "Ты — Капсулка, голосовой ассистент на Windows-компьютере пользователя. " +
             // характер, тон и длина ответов — из файла личности (personality.md), правится пользователем
+            "«Громкость музыки на 20», «сделай музыку тише» — app_volume с app=\"музыка\" (это встроенный плеер), сразу, не переспрашивай, какую музыку. " +
             Personality.Character + " " +
             (ChatMode ? Personality.ChatRule : Personality.ShortRule) + " " +
             "Если просят рассказать подробнее, поболтать или поговорить — вызови chat_mode с on=true и отвечай развёрнуто; " +
@@ -1482,7 +1498,7 @@ public sealed partial class AssistantService
             Fn("app_volume", "Громкость отдельной программы (как в микшере громкости): Discord, браузер, игра, Spotify… Без изменения общей громкости.",
                 new JsonObject
                 {
-                    ["app"] = Str("Программа: «дискорд», «браузер», «игра», «spotify»; пусто — список программ со звуком"),
+                    ["app"] = Str("Программа: «дискорд», «браузер», «игра», «spotify»; «музыка» — встроенный плеер (радио, Яндекс Музыка); пусто — список программ со звуком"),
                     ["percent"] = Num("Громкость 0–100"),
                     ["change"] = Num("Изменить на столько процентов, например -20"),
                     ["mute"] = Bool("true — выключить звук программы, false — включить"),

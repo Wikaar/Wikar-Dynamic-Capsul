@@ -42,6 +42,30 @@ public sealed class LocalPlayer : IDisposable
         }
     }
 
+    /// <summary>Хоть один проигрыватель острова сейчас звучит (играет и не заглушён) — для подписи дорожки в микшере.</summary>
+    public static bool AnyAudible
+    {
+        get
+        {
+            lock (All)
+            {
+                foreach (WeakReference<LocalPlayer> w in All)
+                {
+                    if (!w.TryGetTarget(out LocalPlayer? lp) || lp._player is not { } p) continue;
+                    try
+                    {
+                        if (!p.IsMuted && p.Volume > 0.01 && p.PlaybackSession.PlaybackState == MediaPlaybackState.Playing) return true;
+                    }
+                    catch
+                    {
+                        // проигрыватель закрыт
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
     public event Action? Ended;
     public event Action? StateChanged;
     public event Action<string>? Failed;

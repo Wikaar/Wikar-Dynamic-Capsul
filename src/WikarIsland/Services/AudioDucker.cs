@@ -55,9 +55,19 @@ public sealed class AudioDucker
         };
     }
 
+    private DispatcherTimer? _labels;
+
     public void Start()
     {
         RestoreLeftovers();
+        // подписи дорожек в микшере: «… — музыка» и «… — голос», чтобы «громкость музыки на 20» понималась сразу
+        _labels = new DispatcherTimer(DispatcherPriority.Background, _ui) { Interval = TimeSpan.FromSeconds(2) };
+        _labels.Tick += (_, _) =>
+        {
+            bool voice = App.Speech.IsSpeaking || App.Voice.State is VoiceState.Listening or VoiceState.Thinking or VoiceState.Speaking;
+            App.Audio.LabelOwnSessions(LocalPlayer.AnyAudible, voice);
+        };
+        _labels.Start();
         App.Voice.Changed += Update;
         App.Speech.SpeakingChanged += () => _ui.BeginInvoke(Update);
     }

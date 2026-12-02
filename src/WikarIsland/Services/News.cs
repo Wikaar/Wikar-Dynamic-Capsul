@@ -12,7 +12,7 @@ namespace WikarIsland.Services;
 
 /// <summary>
 /// Сводка новостей: заголовки из Google Новостей (RSS, бесплатно) по теме и за период — пересказывает сам «мозг».
-/// По запросу («что нового про ИИ за неделю») — инструмент news; утром — WatchService сам вызывает NewsBriefAsync.
+/// Только по запросу («расскажи новости», «что нового про ИИ за неделю») — инструмент news. Без темы — «мои темы» из настроек.
 /// </summary>
 public sealed partial class AssistantService
 {
@@ -52,17 +52,31 @@ public sealed partial class AssistantService
 
     private static string PeriodName(string period) => period switch { "week" => "за неделю", "month" => "за месяц", _ => "за сутки" };
 
-    /// <summary>Инструмент news: заголовки для пересказа — пересказывает сам вызвавший мозг.</summary>
+    /// <summary>Инструмент news: заголовки для пересказа — пересказывает сам вызвавший мозг. Без темы — по «моим темам» из настроек.</summary>
     private static async Task<string> NewsToolAsync(JsonObject args)
     {
-        string topic = args["topic"]?.ToString() ?? "";
+        string topic = args["topic"]?.ToString().Trim() ?? "";
         string period = args["period"]?.ToString() ?? "day";
         try
         {
-            List<Headline> list = await FetchHeadlinesAsync(topic, period);
-            if (list.Count == 0) return $"Новостей {(topic.Length > 0 ? "про «" + topic + "» " : "")}{PeriodName(period)} не нашлось.";
+            string[] mine = App.Settings.NewsTopics.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var text = new StringBuilder();
+            if (topic.Length == 0 && mine.Length > 0)
+            {
+                foreach (string t in mine.Take(5))
+                {
+                    List<Headline> h = await FetchHeadlinesAsync(t, period, max: 8);
+                    if (h.Count > 0) text.Append($"Тема «{t}»:\n").Append(HeadlineText(h)).Append("\n\n");
+                }
+            }
+            else
+            {
+                List<Headline> list = await FetchHeadlinesAsync(topic, period);
+                if (list.Count > 0) text.Append(HeadlineText(list));
+            }
+            if (text.Length == 0) return $"Новостей {(topic.Length > 0 ? "про «" + topic + "» " : "")}{PeriodName(period)} не нашлось.";
             return $"Заголовки Google Новостей {(topic.Length > 0 ? "про «" + topic + "» " : "")}{PeriodName(period)} (свежие сверху):\n" +
-                   HeadlineText(list) +
+                   text.ToString().TrimEnd() +
                    "\n\nПерескажи пользователю кратко своими словами: 4–6 главных тем, похожие заголовки объедини, " +
                    "без ссылок и без перечисления источников. Если просили подробнее — расскажи больше.";
         }
@@ -71,41 +85,5 @@ public sealed partial class AssistantService
             App.LogError(ex);
             return "Не удалось получить новости: " + ex.Message;
         }
-    }
-
-    /// <summary>
-    /// Готовая сводка голосом (утренняя): темы через запятую или пусто — главное за сутки.
-    /// Пересказывает основной мозг; без ИИ — просто пять первых заголовков.
-    /// </summary>
-    public static async Task<string> NewsBriefAsync(string topics, string period)
-    {
-        string[] list = topics.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (list.Length == 0) list = new[] { "" };
-        var all = new StringBuilder();
-        var firstHeadlines = new List<Headline>();
-        foreach (string topic in list.Take(5))
-        {
-            List<Headline> h = await FetchHeadlinesAsync(topic, period, max: topic.Length == 0 ? 20 : 10);
-            if (h.Count == 0) continue;
-            firstHeadlines.AddRange(h.Take(3));
-            all.Append(topic.Length > 0 ? $"Тема «{topic}»:\n" : "Главное:\n").Append(HeadlineText(h)).Append("\n\n");
-        }
-        if (all.Length == 0) return "Новостей не нашлось.";
-        if (!AiConfigured)
-            return string.Join(" ", firstHeadlines.Take(5).Select(h => h.Title.TrimEnd('.') + "."));
-
-        var messages = new JsonArray
-        {
-            new JsonObject
-            {
-                ["role"] = "system",
-                ["content"] = "Ты — Капсулка, голосовой помощник-дворецкий. Перескажи новости для озвучки: 5–8 коротких предложений по-русски, " +
-                              "самое важное первым, похожие заголовки объедини, без ссылок, списков, markdown и названий источников. Ничего не придумывай сверх заголовков.",
-            },
-            new JsonObject { ["role"] = "user", ["content"] = $"Новости {PeriodName(period)}:\n\n{all}" },
-        };
-        JsonObject reply = await CompleteAsync(messages, tools: false);
-        string text = reply["content"]?.ToString().Trim() ?? "";
-        return text.Length > 0 ? text : string.Join(" ", firstHeadlines.Take(5).Select(h => h.Title.TrimEnd('.') + "."));
     }
 }

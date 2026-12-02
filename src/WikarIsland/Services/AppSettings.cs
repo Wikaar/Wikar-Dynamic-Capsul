@@ -136,10 +136,12 @@ public sealed class AppSettings
     public bool WatchClaude { get; set; } = true;       // уведомление приложения Claude → «Claude закончил работу»
     public bool WatchClaudeCpu { get; set; }            // запасной признак по нагрузке процесса Claude (может ошибаться)
     public bool WatchDownloads { get; set; } = true;    // голосом: файл докачался, Steam закончил загрузку
-    public bool NewsBrief { get; set; } = true;         // утренняя сводка новостей голосом
-    public string NewsBriefTime { get; set; } = "09:00";
-    public string NewsTopics { get; set; } = "";        // темы через запятую; пусто — главные новости
-    public string NewsBriefLast { get; set; } = "";     // дата последней сводки
+    public string NewsTopics { get; set; } = "";        // мои темы новостей (через запятую) — для «расскажи новости» без темы
+
+    // долгая память (LongMemory): «запомни …» работает всегда, а это — сама после разговора
+    public bool MemoryEnabled { get; set; } = true;     // помнить о пользователе и подсказывать это мозгу
+    public bool MemoryAuto { get; set; } = true;        // после разговора Groq сам выбирает факты во «Входящие»
+    public bool MemoryAsk { get; set; } = true;         // важное переспрашивать голосом «запомнить, что …?»
 
     // голосовой помощник «Капсулка»
     public bool VoiceEnabled { get; set; }

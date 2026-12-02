@@ -383,7 +383,9 @@ public partial class App : Application
             else Pill.ShowNotification(item);
         };
         Safe("загрузки", Downloads.Start);
-        Safe("слежение", Watch.Start); // Claude закончил, загрузки, утренняя сводка — сама
+        Safe("слежение", Watch.Start); // Claude закончил, загрузки — сама
+        Safe("долгая память", LongMemory.Start); // разбор разговоров через Groq, вопрос «запомнить?»
+        Safe("слежение и расписание", AutoTasks.Start); // релизы GitHub, цены Steam, задания по расписанию
         Voice.Changed += () =>
         {
             Pill.UpdateVoice();

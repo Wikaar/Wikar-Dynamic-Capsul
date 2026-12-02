@@ -195,6 +195,31 @@ public sealed partial class VoiceService : IDisposable
         Greet(); // по горячей клавише ждут ответа сразу
     }
 
+    /// <summary>
+    /// Капсулка сама задаёт вопрос «да/нет» (долгая память: «Сэр, запомнить, что вы …?») и 8 секунд слушает ответ
+    /// без слова «Капсулка». Только когда она свободна; ответ разбирает AssistantService как подтверждение.
+    /// </summary>
+    public void AskYesNo(string question, Func<string> yes, Func<string> no)
+    {
+        _ui.BeginInvoke(async () =>
+        {
+            if (State != VoiceState.Waiting || _liveMode || _command || App.Speech.IsSpeaking) return;
+            App.Assistant.AskPending(yes, no, seconds: 25);
+            int gen = ++_dispatchGen;
+            _deaf = true;
+            ResetRecognizer();
+            Set(VoiceState.Speaking, question);
+            await App.Speech.SpeakAsync(question);
+            if (State == VoiceState.Off || gen != _dispatchGen) return;
+            await Task.Delay(250); // хвост собственного голоса в микрофоне
+            if (gen != _dispatchGen) return;
+            ResetRecognizer();
+            _deaf = false;
+            BeginCommand(chime: false, seconds: 8);
+            _followUp = false; // ждём именно ответа — слушаем даже при музыке
+        });
+    }
+
     /// <summary>Клик по капсуле во время разговора — замолчать и перестать слушать.</summary>
     public void Cancel()
     {
@@ -568,6 +593,10 @@ public sealed partial class VoiceService : IDisposable
         {
             _liveAnswered = true;
             App.LogVoice($"Live: услышал «{_liveUserText}», вызывает {name}");
+        };
+        live.TurnFinished += (user, model) =>
+        {
+            if (!OnlyWake(user)) LongMemory.Turn(user, model);
         };
         live.EndRequested += () => _liveEnding = true;
         live.Failed += message => _ui.BeginInvoke(() => OnLiveFailed(live, message));

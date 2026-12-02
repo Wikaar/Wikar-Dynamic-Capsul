@@ -134,6 +134,35 @@ public partial class PanelWindow
         }
     }
 
+    // ---------- долгая память ----------
+
+    private void LoadMemorySettings()
+    {
+        AppSettings s = App.Settings;
+        MemoryBox.IsChecked = s.MemoryEnabled;
+        MemoryAutoBox.IsChecked = s.MemoryAuto;
+        MemoryAskBox.IsChecked = s.MemoryAsk;
+        MemoryAutoBox.IsEnabled = s.MemoryEnabled;
+        MemoryAskBox.IsEnabled = s.MemoryEnabled && s.MemoryAuto;
+        int facts = LongMemory.Facts().Count, inbox = LongMemory.Inbox().Count;
+        MemoryStatus.Text = !s.MemoryEnabled ? "Память выключена: Капсулка ничего не запоминает и не подсказывает мозгу."
+            : s.MemoryAuto && s.GroqKey.Length == 0 ? "Чтобы замечать самой, нужен ключ Groq (раздел «Голосовой помощник» → Слух). «Запомни …» работает и так."
+            : $"В памяти: {facts}, во «Входящих»: {inbox}.";
+    }
+
+    private void MemoryFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(LongMemory.Folder);
+            ShellHelper.Open(LongMemory.Folder);
+        }
+        catch (Exception ex)
+        {
+            MemoryStatus.Text = "Не удалось открыть папку: " + ex.Message;
+        }
+    }
+
     private void PersonalityFolder_Click(object sender, RoutedEventArgs e)
     {
         try

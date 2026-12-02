@@ -107,6 +107,7 @@ public sealed class GeminiLiveService : IDisposable
     public event Action<string>? UserSaid;    // распознанная речь пользователя (накопительно за ход)
     public event Action<string>? ModelSaid;   // текст ответа (накопительно за ход)
     public event Action? TurnDone;
+    public event Action<string, string>? TurnFinished; // ход целиком: что сказал пользователь и что ответила модель (для долгой памяти)
     public event Action<string>? Failed;      // соединение не открылось или оборвалось
     public event Action? EndRequested;        // модель решила, что разговор окончен
     public event Action<string>? ToolCalled;  // модель вызвала инструмент — значит, услышала и действует
@@ -564,6 +565,7 @@ public sealed class GeminiLiveService : IDisposable
             {
                 if (_ownVoice) FlushSpeech();
                 _turnActive = false;
+                TurnFinished?.Invoke(_userText.ToString().Trim(), _modelText.ToString().Trim());
                 _userText.Clear();
                 TurnDone?.Invoke();
             }

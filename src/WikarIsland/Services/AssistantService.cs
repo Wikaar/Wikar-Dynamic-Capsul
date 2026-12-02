@@ -683,7 +683,7 @@ public sealed partial class AssistantService
         float? level = null, delta = null;
         bool? mute = null;
         if ((m = Regex.Match(t, @"^(?:сделай\s+|сделать\s+)?(?:звук\s+(?:в|у)\s+)?(.+?)\s+(потише|погромче|тише|громче)$")).Success
-            && !Filler(m.Groups[1].Value))
+            && Target(m.Groups[1].Value))
         {
             app = m.Groups[1].Value;
             delta = m.Groups[2].Value.Contains("тише") ? -0.15f : 0.15f;
@@ -693,13 +693,14 @@ public sealed partial class AssistantService
             app = m.Groups[2].Value;
             delta = m.Groups[1].Value.Contains("тише") ? -0.15f : 0.15f;
         }
-        else if ((m = Regex.Match(t, @"^(?:громкость|звук)\s+(?:в|у|для)?\s*(.+?)\s+(?:на\s+)?(\d{1,3})(?:\s*процент\w*)?$")).Success
-                 && !Filler(m.Groups[1].Value))
+        else if ((m = Regex.Match(t, @"^(?:громкость|звук)\s+(?:в|у|для)?\s*(.+?)\s+(?:на\s+)?(\d{1,3})(?:\s*(?:процент\w*|%))?$")).Success
+                 && Target(m.Groups[1].Value))
         {
             app = m.Groups[1].Value;
             level = Math.Clamp(int.Parse(m.Groups[2].Value), 0, 100) / 100f;
         }
-        else if ((m = Regex.Match(t, @"^(?:сделай|поставь)\s+(.+?)\s+(?:на\s+)?(\d{1,3})\s*(?:процент\w*|%)$")).Success)
+        else if ((m = Regex.Match(t, @"^(?:сделай|поставь|убавь|выставь)\s+(.+?)\s+(?:на\s+|до\s+)?(\d{1,3})\s*(?:процент\w*|%)$")).Success
+                 || ((m = Regex.Match(t, @"^(?:сделай|поставь|убавь|выставь)\s+(.+?)\s+(?:на\s+|до\s+)?(\d{1,3})$")).Success && AudioService.IsMusic(m.Groups[1].Value)))
         {
             app = m.Groups[1].Value;
             level = Math.Clamp(int.Parse(m.Groups[2].Value), 0, 100) / 100f;
@@ -717,6 +718,17 @@ public sealed partial class AssistantService
         }
         if (app == null) return null;
         app = Regex.Replace(app, @"^(?:звук\s+|громкость\s+)?(?:в|у)\s+", "").Trim();
+
+        // музыка — встроенный плеер (своя дорожка «… — музыка» в микшере), без переспросов «какую музыку»
+        if (AudioService.IsMusic(app))
+        {
+            string? music = App.Audio.SetAppVolume("музыка", level, delta, mute);
+            App.LogVoice($"  громкость музыки → {music ?? "музыка не играет"}");
+            if (music == null)
+                return level != null || mute != null ? new AssistantReply("Музыка сейчас не играет, сэр.", Silent: true) : null;
+            return new AssistantReply(App.Settings.VoiceAcknowledge ? music : "", Silent: true);
+        }
+        app = Regex.Replace(app, @"^(?:громкость|звук)\s+(?:в|у|для)?\s*", "").Trim(); // «сделай громкость дискорда на 20%»
         if (Filler(app)) return null;
 
         // видео: во встроенном плеере — громкость самого плеера, в браузере — громкость браузера
@@ -748,6 +760,9 @@ public sealed partial class AssistantService
         await App.Vpn.SetModeAsync(tun ? "tun" : "proxy");
         if (!App.Vpn.IsConnected && !App.Vpn.IsBusy) await App.Vpn.ConnectAsync();
     }
+
+    /// <summary>Программа или музыка, а не просто «сделай потише».</summary>
+    private static bool Target(string words) => !Filler(words) || AudioService.IsMusic(words);
 
     /// <summary>«сделай чуть потише», «давай погромче» — это общая громкость, а не программа.</summary>
     private static bool Filler(string words) =>
@@ -1345,6 +1360,7 @@ public sealed partial class AssistantService
             "Видео YouTube (включить по названию, следующее, перемотка, скорость, качество, весь экран, мини-плеер) — только youtube. " +
             "Системные программы и разделы Windows (диспетчер задач, микшер громкости, службы, параметры Wi-Fi, автозагрузка и т. п.) — system_tool. " +
             "Громкость одной программы (Discord, браузер, игра) — app_volume, общая — set_volume. " +
+            "«Громкость музыки на 20», «сделай музыку тише» — app_volume с app=\"музыка\" (это встроенный плеер), сразу, не переспрашивай, какую музыку. " +
             "«Очисти корзину» — empty_recycle_bin: сначала спрашивает «да». «Освободи память» — free_memory, «закрой всё, кроме …» — close_all_except: оба сначала спрашивают «да». " +
             "В Discord и Slack к каналу, серверу или чату переходи через go_to_chat (голосовой канал так и подключается), " +
             "сообщение — app_type с enter=true. " +
@@ -1482,7 +1498,7 @@ public sealed partial class AssistantService
             Fn("app_volume", "Громкость отдельной программы (как в микшере громкости): Discord, браузер, игра, Spotify… Без изменения общей громкости.",
                 new JsonObject
                 {
-                    ["app"] = Str("Программа: «дискорд», «браузер», «игра», «spotify»; пусто — список программ со звуком"),
+                    ["app"] = Str("Программа: «дискорд», «браузер», «игра», «spotify»; «музыка» — встроенный плеер (радио, Яндекс Музыка); пусто — список программ со звуком"),
                     ["percent"] = Num("Громкость 0–100"),
                     ["change"] = Num("Изменить на столько процентов, например -20"),
                     ["mute"] = Bool("true — выключить звук программы, false — включить"),

@@ -52,12 +52,13 @@ public partial class PanelWindow
         {
             ShowCodexSignedOut(CodexBrain.Installed
                 ? "Войдите в свой аккаунт ChatGPT — откроется браузер."
-                : "Codex от OpenAI скачается при первом входе (около 100 МБ), потом откроется браузер для входа.");
+                : "Codex от OpenAI скачается при первом входе (около 150 МБ), потом откроется браузер для входа.");
             return;
         }
 
         CodexLoginButton.Content = "Выйти из аккаунта ChatGPT";
         CodexTestButton.Visibility = Visibility.Visible;
+        CodexReinstallButton.Visibility = Visibility.Visible;
         AiStatus.Text = "Проверяю вход…";
         try
         {
@@ -89,6 +90,7 @@ public partial class PanelWindow
     {
         CodexLoginButton.Content = CodexBrain.Installed ? "Войти через ChatGPT" : "Скачать Codex и войти";
         CodexTestButton.Visibility = Visibility.Collapsed;
+        CodexReinstallButton.Visibility = CodexBrain.Installed ? Visibility.Visible : Visibility.Collapsed;
         CodexAccountText.Visibility = Visibility.Collapsed;
         CodexOptions.Visibility = Visibility.Collapsed;
         AiStatus.Text = status;
@@ -197,8 +199,13 @@ public partial class PanelWindow
                 var progress = new Progress<int>(p => AiStatus.Text = p >= 0 ? $"Скачиваю Codex… {p}%" : "Скачиваю Codex…");
                 await CodexBrain.InstallAsync(progress, cts.Token);
             }
-            AiStatus.Text = "Войдите в свой аккаунт ChatGPT в открывшемся браузере…";
-            await CodexBrain.LoginAsync(cts.Token);
+            // вход мог сохраниться с прошлого раза (переустановка Codex его не стирает) — тогда браузер не нужен
+            if (await CodexBrain.AccountAsync() == null)
+            {
+                AiStatus.Text = "Войдите в свой аккаунт ChatGPT в открывшемся браузере…";
+                await CodexBrain.LoginAsync(cts.Token);
+            }
+            App.Settings.CodexSignedIn = true;
             App.Settings.AiPreset = AssistantService.ChatGptPreset;
             App.Settings.Save();
         }
@@ -220,6 +227,31 @@ public partial class PanelWindow
             cts.Dispose();
         }
         _codexLogin = null;
+        await RefreshCodexAsync();
+    }
+
+    private async void CodexReinstall_Click(object sender, RoutedEventArgs e)
+    {
+        if (_codexLogin != null) return;
+        CodexReinstallButton.IsEnabled = false;
+        CodexLoginButton.IsEnabled = false;
+        try
+        {
+            var progress = new Progress<int>(p => AiStatus.Text = p >= 0 ? $"Скачиваю Codex… {p}%" : "Скачиваю Codex…");
+            await CodexBrain.InstallAsync(progress, CancellationToken.None);
+            AiStatus.Text = "Codex переустановлен.";
+        }
+        catch (Exception ex)
+        {
+            App.LogError(ex);
+            AiStatus.Text = "Не получилось: " + ex.Message;
+            return;
+        }
+        finally
+        {
+            CodexReinstallButton.IsEnabled = true;
+            CodexLoginButton.IsEnabled = true;
+        }
         await RefreshCodexAsync();
     }
 

@@ -36,6 +36,7 @@ public sealed partial class AssistantService
         new("groq", "Groq (бесплатно, быстро)", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "https://console.groq.com/keys"),
         new("gemini", "Google Gemini (бесплатный ключ)", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.8-flash", "https://aistudio.google.com/apikey"),
         new("claude", "Claude (платно, умнее)", ClaudeUrl, "claude-haiku-5-5", "https://platform.claude.com/settings/keys"),
+        new(ChatGptPreset, "ChatGPT (вход в аккаунт)", "", "", ""),
         new("openrouter", "OpenRouter (бесплатные модели)", "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free", "https://openrouter.ai/keys"),
         new("ollama", "Ollama (на этом ПК, без ключа)", "http://localhost:11434/v1", "qwen2.5:7b", "https://ollama.com/download"),
         new("custom", "Свой адрес (OpenAI-совместимый)", "", "", ""),
@@ -120,9 +121,16 @@ public sealed partial class AssistantService
     public static AiPreset Preset => Presets.FirstOrDefault(p => p.Key == App.Settings.AiPreset) ?? Presets[0];
     public static bool AiConfigured => MainConfigured || BackupReady;
 
-    /// <summary>Основной мозг настроен (адрес, модель и ключ).</summary>
-    private static bool MainConfigured => App.Settings.AiBaseUrl.Length > 0 && App.Settings.AiModel.Length > 0
-                                          && (MainKey.Length > 0 || App.Settings.AiPreset == "ollama");
+    /// <summary>Мозг ChatGPT через вход в аккаунт (Codex) — без адреса и ключа.</summary>
+    public const string ChatGptPreset = "chatgpt-account";
+
+    public static bool UsesChatGpt => App.Settings.AiPreset == ChatGptPreset;
+
+    /// <summary>Основной мозг настроен (адрес, модель и ключ; для ChatGPT — выполнен вход).</summary>
+    private static bool MainConfigured => UsesChatGpt
+        ? CodexBrain.SignedIn
+        : App.Settings.AiBaseUrl.Length > 0 && App.Settings.AiModel.Length > 0
+          && (MainKey.Length > 0 || App.Settings.AiPreset == "ollama");
 
     // ---------- режим беседы ----------
 
@@ -1835,6 +1843,9 @@ public sealed partial class AssistantService
 
     private async Task<AssistantReply> AskAiAsync(string spoken, Action<string>? speak = null)
     {
+        if (UsesChatGpt && CodexBrain.SignedIn && DateTime.Now >= _mainRestUntil
+            && await AskChatGptAsync(spoken, speak) is { } chatGpt) return chatGpt;
+
         // для просьб «сделай» ответ не озвучиваем на лету: сначала проверим, что ИИ действительно что-то сделал
         bool action = IsActionRequest(spoken.ToLowerInvariant());
         var splitter = speak != null && !action ? new SentenceSplitter(speak) : null;
@@ -2011,7 +2022,7 @@ public sealed partial class AssistantService
     /// <summary>Пока не наступит это время, основной мозг «отдыхает» (упёрся в лимит) — сразу идём в запасной.</summary>
     private static DateTime _mainRestUntil = DateTime.MinValue;
 
-    private static bool MainIsGroq => App.Settings.AiBaseUrl.Contains("groq.com", StringComparison.OrdinalIgnoreCase);
+    private static bool MainIsGroq => !UsesChatGpt && App.Settings.AiBaseUrl.Contains("groq.com", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Запасной Groq включён, ключ Groq есть и основной мозг — не сам Groq.</summary>
     private static bool BackupReady => App.Settings.GroqBackup && App.Settings.GroqKey.Length > 0 && !MainIsGroq;
@@ -2050,6 +2061,10 @@ public sealed partial class AssistantService
     private static async Task<JsonObject> CompleteAsync(JsonArray messages, bool tools, string? modelOverride = null, int attempt = 0,
         Action<string>? onContent = null)
     {
+        // ChatGPT по входу в аккаунт отвечает только на сам вопрос (AskChatGptAsync); всё остальное — запасной Groq
+        if (UsesChatGpt)
+            return BackupReady ? await SendAsync(BackupBrain(), messages, tools, attempt, onContent)
+                : throw new HttpRequestException("ChatGPT по входу в аккаунт не подходит для этого запроса, а запасного Groq нет");
         if (BackupReady && (!MainConfigured || DateTime.Now < _mainRestUntil))
             return await SendAsync(BackupBrain(), messages, tools, attempt, onContent);
         if (!BackupReady) return await SendAsync(MainBrain(modelOverride), messages, tools, attempt, onContent);

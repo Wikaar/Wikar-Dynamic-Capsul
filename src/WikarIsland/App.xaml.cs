@@ -598,6 +598,7 @@ public partial class App : Application
         Voice?.Dispose();
         Music?.Dispose();
         SystemMonitor?.Dispose();
+        CodexBrain.Shutdown();
         Vpn?.Disconnect();
         Zapret?.Stop();
         Current.Shutdown();

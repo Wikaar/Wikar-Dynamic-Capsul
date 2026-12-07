@@ -1862,6 +1862,7 @@
                         <Border Style="{StaticResource SetCard}">
                             <StackPanel>
                         <WrapPanel x:Name="AiPresetsPanel" Margin="0,4,0,4"/>
+                        <StackPanel x:Name="AiApiFields">
                         <Grid Margin="0,4,0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="74"/>
@@ -1898,6 +1899,30 @@
                             <Button Style="{StaticResource SetButton}" Content="Сохранить и проверить" Click="AiTest_Click"/>
                             <Button x:Name="AiGetKeyButton" Style="{StaticResource SetButton}" Content="Получить бесплатный ключ" Click="AiGetKey_Click"/>
                         </WrapPanel>
+                        </StackPanel>
+                        <!-- ChatGPT через вход в аккаунт: без адреса и ключа, лимиты — из подписки -->
+                        <StackPanel x:Name="CodexPanel" Visibility="Collapsed" Margin="0,4,0,0">
+                            <WrapPanel>
+                                <Button x:Name="CodexLoginButton" Style="{StaticResource SetButton}" Content="Войти через ChatGPT" Click="CodexLogin_Click"/>
+                                <Button x:Name="CodexTestButton" Style="{StaticResource SetButton}" Content="Проверить" Click="CodexTest_Click"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="CodexAccountText" Margin="2,6,0,2" FontSize="13" TextWrapping="Wrap" Foreground="#FF5BC98A" Visibility="Collapsed"/>
+                            <StackPanel x:Name="CodexOptions" Visibility="Collapsed">
+                                <TextBlock Text="Модель" Style="{StaticResource SetHint}" Margin="2,8,0,2"/>
+                                <WrapPanel x:Name="CodexModelsPanel"/>
+                                <TextBlock Text="Мышление" Style="{StaticResource SetHint}" Margin="2,8,0,2"/>
+                                <WrapPanel x:Name="CodexEffortPanel"/>
+                                <TextBlock Text="Доступ ИИ к компьютеру" Style="{StaticResource SetHint}" Margin="2,8,0,2"/>
+                                <WrapPanel>
+                                    <RadioButton x:Name="CodexAccessAnswers" Content="Только ответы" GroupName="CodexAccess" Style="{StaticResource SetRadio}" Click="CodexAccess_Click"/>
+                                    <RadioButton x:Name="CodexAccessFull" Content="Полный доступ" GroupName="CodexAccess" Style="{StaticResource SetRadio}" Click="CodexAccess_Click"/>
+                                </WrapPanel>
+                                <TextBlock Style="{StaticResource SetHint}" Margin="2,2,0,0" TextWrapping="Wrap"
+                                           Text="Полный доступ: ChatGPT сам выполняет команды PowerShell на этом компьютере. Включайте осознанно."/>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource SetHint}" Margin="2,8,0,0" TextWrapping="Wrap"
+                                       Text="Работает через официальный Codex от OpenAI: вход в браузере, пароль Капсулка не видит, лимиты — из вашей подписки ChatGPT. Codex (около 100 МБ) скачивается с GitHub при первом входе. Модели и лимиты зависят от аккаунта. Быстрые команды (громкость, музыка, таймеры) по-прежнему выполняются сразу, без ИИ; на сбой ChatGPT отвечает запасной Groq."/>
+                        </StackPanel>
                         <TextBlock x:Name="AiStatus" Style="{StaticResource SetHint}" Margin="0,2,0,2" Text="Без ключа Капсулка выполняет команды, а вопросы открывает в ChatGPT. Ключ хранится зашифрованным."/>
                             </StackPanel>
                         </Border>

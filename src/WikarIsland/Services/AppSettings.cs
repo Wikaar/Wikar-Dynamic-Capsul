@@ -290,6 +290,12 @@ public sealed class AppSettings
 
     public string AiChatModel { get; set; } = ""; // режим беседы; пусто — та же модель, что AiModel
 
+    // мозг ChatGPT через вход в аккаунт (Codex): модель, мышление ("" — как решит модель) и доступ к компьютеру
+    public bool CodexSignedIn { get; set; }
+    public string CodexModel { get; set; } = "";
+    public string CodexEffort { get; set; } = "";
+    public bool CodexFullAccess { get; set; }
+
     // запасной мозг: Groq (бесплатно) с ключом из «Слуха» — когда основной упёрся в лимит, баланс или недоступен
     public bool GroqBackup { get; set; } = true;
     public string GroqBackupModel { get; set; } = "openai/gpt-oss-120b";

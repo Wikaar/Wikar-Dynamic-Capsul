@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
@@ -22,16 +23,23 @@ public sealed record CodexModel(string Id, string Name, IReadOnlyList<string> Ef
 /// Вход — через браузер на сайте OpenAI; пароль и токен Капсулка не видит, их хранит сам Codex
 /// в своей папке (<see cref="CodexHome"/>), отдельно от Codex, если он у вас установлен.
 /// Лимиты тратятся из подписки ChatGPT, ключ API не нужен.
-/// Codex скачивается с GitHub (openai/codex) по кнопке, при первом входе; установленный Codex тоже подходит.
+/// Codex скачивается с GitHub (openai/codex) по кнопке, при первом входе, — полным пакетом, как в JARVIS PRO:
+/// сама программа (bin), её помощники (codex-resources) и поиск по файлам (codex-path). Установленный Codex тоже подходит.
 /// </summary>
 public static class CodexBrain
 {
-    private const string DownloadUrl = "https://github.com/openai/codex/releases/latest/download/codex-x86_64-pc-windows-msvc.exe.zip";
+    private const string DownloadUrl = "https://github.com/openai/codex/releases/latest/download/codex-package-x86_64-pc-windows-msvc.tar.gz";
 
     /// <summary>Папка Codex для Капсулки: вход, настройки и история диалогов — отдельно от вашего Codex.</summary>
     public static string CodexHome => Path.Combine(AppSettings.DataDir, "codex-home");
 
-    private static string OwnExe => Path.Combine(AppSettings.DataDir, "codex", "codex.exe");
+    /// <summary>Пакет Codex, скачанный Капсулкой: bin\codex.exe, codex-resources, codex-path.</summary>
+    private static string PackageDir => Path.Combine(AppSettings.DataDir, "codex-package");
+
+    private static string OwnExe => Path.Combine(PackageDir, "bin", "codex.exe");
+
+    /// <summary>Последние строки, которые Codex написал в stderr, — чтобы показать, почему он закрылся.</summary>
+    private static readonly Queue<string> ErrorTail = new();
 
     private static readonly object WriteLock = new();
     private static readonly SemaphoreSlim StartLock = new(1, 1);
@@ -66,19 +74,18 @@ public static class CodexBrain
 
     // ---------- установка ----------
 
-    /// <summary>Скачать Codex с GitHub (~100 МБ в архиве). Прогресс — проценты.</summary>
+    /// <summary>Скачать пакет Codex с GitHub (около 150 МБ). Прогресс — проценты.</summary>
     public static async Task InstallAsync(IProgress<int>? progress, CancellationToken token)
     {
-        string dir = Path.GetDirectoryName(OwnExe)!;
-        Directory.CreateDirectory(dir);
-        string zip = Path.Combine(dir, "codex-download.zip");
-        using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(15) })
+        Directory.CreateDirectory(AppSettings.DataDir);
+        string archive = Path.Combine(AppSettings.DataDir, "codex-download.tar.gz");
+        using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(20) })
         using (HttpResponseMessage response = await http.GetAsync(DownloadUrl, HttpCompletionOption.ResponseHeadersRead, token))
         {
             response.EnsureSuccessStatusCode();
             long total = response.Content.Headers.ContentLength ?? 0;
             await using Stream source = await response.Content.ReadAsStreamAsync(token);
-            await using (var file = File.Create(zip))
+            await using (var file = File.Create(archive))
             {
                 var buffer = new byte[81920];
                 long done = 0;
@@ -93,15 +100,37 @@ public static class CodexBrain
             }
         }
 
-        using (ZipArchive archive = ZipFile.OpenRead(zip))
+        // распаковка рядом, потом подмена: старый пакет не ломается, если распаковка не удалась
+        string fresh = PackageDir + ".new";
+        if (Directory.Exists(fresh)) Directory.Delete(fresh, true);
+        Directory.CreateDirectory(fresh);
+        await Task.Run(() =>
         {
-            ZipArchiveEntry exe = archive.Entries.FirstOrDefault(e => e.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                                  ?? throw new InvalidOperationException("В архиве Codex нет программы");
-            string temp = OwnExe + ".new";
-            exe.ExtractToFile(temp, true);
-            File.Move(temp, OwnExe, true);
+            using FileStream file = File.OpenRead(archive);
+            using var gzip = new GZipStream(file, CompressionMode.Decompress);
+            TarFile.ExtractToDirectory(gzip, fresh, overwriteFiles: true);
+        }, token);
+        // в архиве пакет может лежать во вложенной папке — ищем, где codex-package.json
+        string root = Directory.GetFiles(fresh, "codex-package.json", SearchOption.AllDirectories)
+                          .Select(Path.GetDirectoryName).FirstOrDefault() ?? fresh;
+        if (!File.Exists(Path.Combine(root!, "bin", "codex.exe"))) throw new InvalidOperationException("В пакете Codex нет bin\\codex.exe");
+
+        Shutdown();
+        if (Directory.Exists(PackageDir)) Directory.Delete(PackageDir, true);
+        Directory.Move(root!, PackageDir);
+        if (Directory.Exists(fresh)) Directory.Delete(fresh, true);
+        File.Delete(archive);
+
+        // голый codex.exe из 0.28.0 / 0.50.0 больше не нужен
+        string old = Path.Combine(AppSettings.DataDir, "codex");
+        try
+        {
+            if (Directory.Exists(old)) Directory.Delete(old, true);
         }
-        File.Delete(zip);
+        catch
+        {
+            // занят — удалится в другой раз
+        }
     }
 
     // ---------- процесс ----------
@@ -128,6 +157,10 @@ public static class CodexBrain
                 WorkingDirectory = WorkDir,
             };
             info.Environment["CODEX_HOME"] = CodexHome;
+            // поиск по файлам (rg.exe) из пакета — как в JARVIS PRO
+            string pathDir = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(exe)!)!, "codex-path");
+            if (Directory.Exists(pathDir)) info.Environment["PATH"] = pathDir + ";" + Environment.GetEnvironmentVariable("PATH");
+            lock (ErrorTail) ErrorTail.Clear();
             var process = Process.Start(info) ?? throw new InvalidOperationException("Codex не запустился");
             process.EnableRaisingEvents = true;
             process.Exited += (_, _) => OnExited(process);
@@ -174,8 +207,34 @@ public static class CodexBrain
         if (!ReferenceEquals(_process, process)) return;
         _process = null;
         _threadId = null;
+        Thread.Sleep(200); // дать дочитать stderr: там причина
+        string reason = ExitReason(process);
+        App.LogError(new IOException("Codex закрылся: " + reason + "\n" + string.Join("\n", SnapshotErrors())));
         foreach (long id in Pending.Keys.ToList())
-            if (Pending.TryRemove(id, out var waiter)) waiter.TrySetException(new IOException("Codex закрылся"));
+            if (Pending.TryRemove(id, out var waiter)) waiter.TrySetException(new IOException("Codex закрылся: " + reason));
+    }
+
+    private static string[] SnapshotErrors()
+    {
+        lock (ErrorTail) return ErrorTail.ToArray();
+    }
+
+    /// <summary>Код выхода и последняя содержательная строка stderr — то, что видно человеку в настройках.</summary>
+    private static string ExitReason(Process process)
+    {
+        string code;
+        try
+        {
+            code = $"код {process.ExitCode}";
+        }
+        catch
+        {
+            code = "код неизвестен";
+        }
+        string? last = SnapshotErrors().LastOrDefault(l => l.Trim().Length > 0);
+        if (last == null) return code;
+        last = last.Trim();
+        return code + ", " + (last.Length > 200 ? last[..200] : last);
     }
 
     private static async Task ReadLoop(Process process)
@@ -209,7 +268,14 @@ public static class CodexBrain
         try
         {
             while (await process.StandardError.ReadLineAsync() is { } line)
+            {
+                lock (ErrorTail)
+                {
+                    ErrorTail.Enqueue(line);
+                    while (ErrorTail.Count > 30) ErrorTail.Dequeue();
+                }
                 if (line.Contains("ERROR", StringComparison.Ordinal)) App.LogVoice("  Codex: " + line[..Math.Min(line.Length, 300)]);
+            }
         }
         catch
         {
@@ -507,7 +573,7 @@ public static class CodexBrain
         if (m.Contains("auth", StringComparison.OrdinalIgnoreCase) || m.Contains("login", StringComparison.OrdinalIgnoreCase)
             || m.Contains("401", StringComparison.Ordinal))
             return "ChatGPT просит войти заново — откройте настройки мозга.";
-        if (ex is IOException or InvalidOperationException) return "Codex не запустился. Переустановите его в настройках мозга.";
+        if (ex is IOException or InvalidOperationException) return "Codex не запустился (" + m + "). Нажмите «Переустановить Codex» в настройках мозга.";
         return "ChatGPT не ответил: " + (m.Length > 120 ? m[..120] : m);
     }
 }

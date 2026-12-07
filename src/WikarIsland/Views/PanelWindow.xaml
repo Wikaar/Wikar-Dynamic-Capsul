@@ -1905,6 +1905,7 @@
                             <WrapPanel>
                                 <Button x:Name="CodexLoginButton" Style="{StaticResource SetButton}" Content="Войти через ChatGPT" Click="CodexLogin_Click"/>
                                 <Button x:Name="CodexTestButton" Style="{StaticResource SetButton}" Content="Проверить" Click="CodexTest_Click"/>
+                                <Button x:Name="CodexReinstallButton" Style="{StaticResource SetButton}" Content="Переустановить Codex" Click="CodexReinstall_Click"/>
                             </WrapPanel>
                             <TextBlock x:Name="CodexAccountText" Margin="2,6,0,2" FontSize="13" TextWrapping="Wrap" Foreground="#FF5BC98A" Visibility="Collapsed"/>
                             <StackPanel x:Name="CodexOptions" Visibility="Collapsed">
@@ -1921,7 +1922,7 @@
                                            Text="Полный доступ: ChatGPT сам выполняет команды PowerShell на этом компьютере. Включайте осознанно."/>
                             </StackPanel>
                             <TextBlock Style="{StaticResource SetHint}" Margin="2,8,0,0" TextWrapping="Wrap"
-                                       Text="Работает через официальный Codex от OpenAI: вход в браузере, пароль Капсулка не видит, лимиты — из вашей подписки ChatGPT. Codex (около 100 МБ) скачивается с GitHub при первом входе. Модели и лимиты зависят от аккаунта. Быстрые команды (громкость, музыка, таймеры) по-прежнему выполняются сразу, без ИИ; на сбой ChatGPT отвечает запасной Groq."/>
+                                       Text="Работает через официальный Codex от OpenAI: вход в браузере, пароль Капсулка не видит, лимиты — из вашей подписки ChatGPT. Codex (около 150 МБ) скачивается с GitHub OpenAI при первом входе. Модели и лимиты зависят от аккаунта. Быстрые команды (громкость, музыка, таймеры) по-прежнему выполняются сразу, без ИИ; на сбой ChatGPT отвечает запасной Groq."/>
                         </StackPanel>
                         <TextBlock x:Name="AiStatus" Style="{StaticResource SetHint}" Margin="0,2,0,2" Text="Без ключа Капсулка выполняет команды, а вопросы открывает в ChatGPT. Ключ хранится зашифрованным."/>
                             </StackPanel>

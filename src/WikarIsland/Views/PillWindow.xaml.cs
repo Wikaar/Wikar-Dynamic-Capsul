@@ -79,6 +79,7 @@ public partial class PillWindow : Window
         Liquid.Glow = PillGlow;
         // пока Капсулка слушает — капсула дышит в такт голосу, иначе — в такт музыке
         Liquid.AudioLevel = () => App.Voice?.State == VoiceState.Listening ? App.Voice.MicLevel : App.Audio.Peak;
+        Liquid.VoiceLevel = () => App.Speech?.VoiceLevel;
     }
 
     protected override void OnSourceInitialized(EventArgs e)

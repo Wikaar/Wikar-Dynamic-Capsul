@@ -92,10 +92,12 @@ public sealed class EyesControl : FrameworkElement
         // голос Капсулки: слушает — смотрит на вас, думает — глаза вверх, говорит — «дышит» в такт речи
         VoiceState voice = VoiceState.Off;
         bool talking = false;
+        float? speech = null; // громкость своего голоса, если её можно измерить
         try
         {
             if (App.Voice is { } v) voice = v.State;
             talking = App.Speech is { } sp && sp.IsSpeaking;
+            speech = App.Speech?.VoiceLevel;
         }
         catch
         {
@@ -141,8 +143,11 @@ public sealed class EyesControl : FrameworkElement
         double wantSurprise = voice switch
         {
             VoiceState.Listening => 1.14,
-            // речь: неровное «дыхание», как будто глаза говорят вместе с голосом
-            VoiceState.Speaking => 1.03 + 0.06 * Math.Abs(Math.Sin(t * 7.3) * Math.Sin(t * 2.9 + 1)),
+            // речь: глаза раскрываются на громких слогах настоящего голоса; где громкость не измерить —
+            // неровное «дыхание», как будто глаза говорят вместе с голосом
+            VoiceState.Speaking => speech is float level
+                ? 1.02 + 0.13 * level
+                : 1.03 + 0.06 * Math.Abs(Math.Sin(t * 7.3) * Math.Sin(t * 2.9 + 1)),
             _ => !_asleep && nearest < 60 * dpi ? 1.18 : 1.0,
         };
         _surprise += (wantSurprise - _surprise) * (voice == VoiceState.Speaking ? 0.35 : 0.15);

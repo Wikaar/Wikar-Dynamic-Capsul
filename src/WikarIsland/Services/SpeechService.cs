@@ -14,8 +14,9 @@ using System.Windows.Media;
 namespace WikarIsland.Services;
 
 /// <summary>
-/// Голос Капсулки: нейронные голоса Microsoft (как «Читать вслух» в Edge) через WebSocket,
-/// при сбое — встроенный синтезатор Windows. Звук играет WPF MediaPlayer из временного mp3.
+/// Голос Капсулки: свой голос Fish Audio (потоком, как в JARVIS PRO: звук играет, пока фраза ещё синтезируется),
+/// нейронные голоса Microsoft (как «Читать вслух» в Edge) через WebSocket, при сбое — встроенный синтезатор Windows.
+/// Голос Fish Audio играет <see cref="PcmVoicePlayer"/> прямо из сети, голоса Edge — WPF MediaPlayer из временного mp3.
 /// </summary>
 public sealed class SpeechService
 {
@@ -45,6 +46,7 @@ public sealed class SpeechService
     private const string WssUrl = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1";
 
     private readonly MediaPlayer _player = new();
+    private readonly PcmVoicePlayer _pcm = new();
     private TaskCompletionSource<bool>? _playing;
     private CancellationTokenSource? _cts;
     private int _fileIndex;
@@ -53,6 +55,12 @@ public sealed class SpeechService
     public string? LastError { get; private set; }
 
     public event Action? SpeakingChanged;
+
+    /// <summary>
+    /// Громкость голоса прямо сейчас (0…1) — по ней глаза и неон капсулы двигаются в такт речи.
+    /// null — голос играет MediaPlayer (Edge, Windows), его громкость не измерить.
+    /// </summary>
+    public float? VoiceLevel => IsSpeaking && _pcm.Queued > 0 ? _pcm.Level : null;
 
     public SpeechService()
     {
@@ -81,6 +89,16 @@ public sealed class SpeechService
         try
         {
             List<string> parts = SplitForSpeech(text);
+            int from = 0;
+            if (UseFishStream())
+            {
+                // свой голос потоком: фразы дописываются друг за другом в один буфер, без пауз
+                for (; from < parts.Count; from++)
+                    if (await FeedFishAsync(parts[from], token) == null) break;
+                await _pcm.WaitDrainedAsync(token);
+                if (from == parts.Count) return;
+                parts = parts.Skip(from).ToList(); // Fish Audio подвёл — остальное голосом Edge
+            }
             // Edge недавно не отвечал — не ждём его таймаутов, сразу говорим голосом Windows
             Task<byte[]?>? next = AudioFor(parts[0], token);
             for (int i = 0; i < parts.Count; i++)
@@ -127,7 +145,9 @@ public sealed class SpeechService
                 if (VoiceCache.Get(fishId, text) is { } cachedFish) return cachedFish;
                 try
                 {
-                    byte[] fish = await FishAudioTts.SynthesizeAsync(text, token);
+                    using var pcm = new MemoryStream();
+                    await FishAudioTts.StreamAsync(text, (chunk, count) => pcm.Write(chunk, 0, count), token);
+                    byte[] fish = Wav.Wrap(pcm.GetBuffer(), (int)pcm.Length);
                     LastError = null;
                     VoiceCache.Put(fishId, text, fish);
                     return fish;
@@ -174,7 +194,65 @@ public sealed class SpeechService
     private static string FishIdentity()
     {
         AppSettings s = App.Settings;
-        return $"fish|{FishAudioTts.VoiceId(s.FishVoiceId)}|{s.FishModel}|{FishAudioTts.Latency}|{s.VoiceRate}";
+        return $"fish|{FishAudioTts.VoiceId(s.FishVoiceId)}|{s.FishModel}|{FishAudioTts.Latency}|{s.VoiceRate}|pcm{PcmVoicePlayer.SampleRate}";
+    }
+
+    // ---------- свой голос потоком ----------
+
+    /// <summary>Говорить своим голосом Fish Audio потоком: голос выбран, ключ есть и сервис недавно не подводил.</summary>
+    private bool UseFishStream() => IsFish(App.Settings.VoiceName) && FishAudioTts.Configured && DateTime.Now >= _fishDownUntil;
+
+    /// <summary>
+    /// Отдать фразу в потоковый плеер: из кэша сразу, иначе из Fish Audio кусками по мере синтеза.
+    /// Возвращается, когда весь звук фразы уже в буфере (играть он может ещё долго), с меткой её начала в буфере.
+    /// null — Fish Audio не дал ни звука: фразу надо сказать другим голосом.
+    /// </summary>
+    private async Task<long?> FeedFishAsync(string text, CancellationToken token)
+    {
+        string fishId = FishIdentity();
+        long start = _pcm.Written;
+        if (VoiceCache.Get(fishId, text) is { } cached && Wav.TryGetPcm(cached, out int offset, out int length))
+        {
+            _pcm.Write(cached, offset, length);
+            return start;
+        }
+
+        bool heard = false;
+        MemoryStream? keep = VoiceCache.Fits(text) ? new MemoryStream() : null; // короткие фразы — заодно в кэш
+        try
+        {
+            await FishAudioTts.StreamAsync(text, (chunk, count) =>
+            {
+                if (token.IsCancellationRequested) return;
+                if (!heard)
+                {
+                    heard = true;
+                    start = _pcm.Written; // фраза началась тут — пока ждали сеть, предыдущая могла доиграть
+                }
+                _pcm.Write(chunk, 0, count);
+                keep?.Write(chunk, 0, count);
+            }, token);
+            LastError = null;
+            if (keep != null) VoiceCache.Put(fishId, text, Wav.Wrap(keep.GetBuffer(), (int)keep.Length));
+            App.LogVoice($"Fish Audio: первый звук через {FishAudioTts.LastFirstAudioMs} мс, {text.Length} симв.");
+            return start;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            _fishDownUntil = DateTime.Now.AddSeconds(30);
+            App.LogError(new InvalidOperationException("Fish Audio не ответил, говорю голосом Edge", ex));
+            // фраза уже частично прозвучала — не повторяем её другим голосом, идём дальше
+            return heard ? start : null;
+        }
+        finally
+        {
+            keep?.Dispose();
+        }
     }
 
     private static string EdgeIdentity(string voice) => $"edge|{voice}|{App.Settings.VoiceRate}|{Pitch(voice)}";
@@ -272,30 +350,71 @@ public sealed class SpeechService
         _cts = cts;
         CancellationToken token = cts.Token;
         bool started = false;
+        string? leftover = null; // фраза, которую Fish Audio не озвучил, — её скажет голос Edge
 
-        async Task<(string text, Task<byte[]?>? audio)?> TakeAsync()
+        async Task<string?> NextAsync()
         {
             while (await sentences.WaitToReadAsync(token))
             {
                 if (!sentences.TryRead(out string? raw)) continue;
                 string text = Prepare(raw);
-                if (text.Length == 0) continue;
-                Task<byte[]?>? audio = AudioFor(text, token);
-                return (text, audio);
+                if (text.Length > 0) return text;
             }
             return null;
         }
 
+        async Task<(string text, Task<byte[]?>? audio)?> TakeAsync()
+        {
+            string? text = leftover ?? await NextAsync();
+            leftover = null;
+            return text == null ? null : (text, AudioFor(text, token));
+        }
+
+        void Start()
+        {
+            if (started) return;
+            started = true;
+            SetSpeaking(true);
+        }
+
+        // субтитр появляется, когда фраза правда зазвучала, а не когда ушла в синтез
+        async void Announce(string text, long mark)
+        {
+            try
+            {
+                await _pcm.WaitPlayedAsync(mark, token);
+                if (!token.IsCancellationRequested) onSentence?.Invoke(text);
+            }
+            catch (OperationCanceledException)
+            {
+                // перебили
+            }
+        }
+
         try
         {
+            if (UseFishStream())
+            {
+                // свой голос потоком: следующая фраза синтезируется и дописывается в буфер, пока звучит эта
+                while (await NextAsync() is { } text)
+                {
+                    Start();
+                    if (await FeedFishAsync(text, token) is { } mark)
+                    {
+                        Announce(text, mark);
+                        continue;
+                    }
+                    leftover = text;
+                    break;
+                }
+                await _pcm.WaitDrainedAsync(token);
+                if (leftover == null) return;
+            }
+
             (string text, Task<byte[]?>? audio)? current = await TakeAsync();
             while (current is { } item && !token.IsCancellationRequested)
             {
-                if (!started)
-                {
-                    started = true;
-                    SetSpeaking(true);
-                }
+                Start();
                 onSentence?.Invoke(item.text);
                 byte[]? mp3 = item.audio != null ? await item.audio : null;
                 if (token.IsCancellationRequested) return;
@@ -315,7 +434,37 @@ public sealed class SpeechService
         }
     }
 
-    /// <summary>Проиграть готовый mp3 (прослушивание голоса в настройках).</summary>
+    /// <summary>
+    /// Прослушать свой голос в настройках — потоком, ровно как он звучит в разговоре.
+    /// Возвращает, через сколько миллисекунд после запроса зазвучал голос.
+    /// </summary>
+    public async Task<int> PlayFishSampleAsync(string text)
+    {
+        Stop();
+        var cts = new CancellationTokenSource();
+        _cts = cts;
+        SetSpeaking(true);
+        try
+        {
+            await FishAudioTts.StreamAsync(text, (chunk, count) =>
+            {
+                if (!cts.IsCancellationRequested) _pcm.Write(chunk, 0, count);
+            }, cts.Token);
+            int firstAudioMs = FishAudioTts.LastFirstAudioMs;
+            await _pcm.WaitDrainedAsync(cts.Token);
+            return firstAudioMs;
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            return FishAudioTts.LastFirstAudioMs; // перебили
+        }
+        finally
+        {
+            if (_cts == cts) SetSpeaking(false);
+        }
+    }
+
+    /// <summary>Проиграть готовую фразу из кэша (mp3 голоса Edge или WAV своего голоса).</summary>
     public async Task PlayClipAsync(byte[] mp3)
     {
         Stop();
@@ -340,6 +489,7 @@ public sealed class SpeechService
     {
         _cts?.Cancel();
         _cts = null;
+        _pcm.Clear();
         try
         {
             _player.Stop();
@@ -508,8 +658,15 @@ public sealed class SpeechService
     private static Task SendText(ClientWebSocket ws, string text, CancellationToken ct) =>
         ws.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, ct);
 
+    /// <summary>Проиграть фразу: WAV своего голоса — потоковым плеером, mp3 Edge — MediaPlayer.</summary>
     private async Task PlayAsync(byte[] mp3, CancellationToken token)
     {
+        if (Wav.TryGetPcm(mp3, out int offset, out int length))
+        {
+            _pcm.Write(mp3, offset, length);
+            await _pcm.WaitDrainedAsync(token);
+            return;
+        }
         string dir = Path.Combine(Path.GetTempPath(), "WikarIsland");
         Directory.CreateDirectory(dir);
         // чередуем два файла: MediaPlayer может ещё держать предыдущий

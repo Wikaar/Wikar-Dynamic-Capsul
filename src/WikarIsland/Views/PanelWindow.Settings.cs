@@ -186,17 +186,16 @@ public partial class PanelWindow
         App.Settings.Save();
         AppSettings s = App.Settings;
         FishTestButton.IsEnabled = false;
-        FishStatus.Text = "Синтезирую…";
+        FishStatus.Text = "Слушайте…";
         try
         {
-            byte[] mp3 = await FishAudioTts.SynthesizeAsync(UserAddress.Apply("Добрый день, сэр. Капсулка на связи и готова помочь."),
-                s.FishKey, s.FishVoiceId, s.FishModel, s.VoiceRate, CancellationToken.None);
-            FishStatus.Text = SpeechService.IsFish(s.VoiceName)
+            int ms = await App.Speech.PlayFishSampleAsync(UserAddress.Apply("Добрый день, сэр. Капсулка на связи и готова помочь."));
+            string delay = ms >= 0 ? $"Голос зазвучал через {ms} мс. " : "";
+            FishStatus.Text = delay + (SpeechService.IsFish(s.VoiceName)
                 ? "Это ваш голос Fish Audio."
-                : "Это ваш голос Fish Audio. Нажмите «Сохранить и выбрать», чтобы Капсулка говорила им.";
-            await App.Speech.PlayClipAsync(mp3);
+                : "Это ваш голос Fish Audio. Нажмите «Сохранить и выбрать», чтобы Капсулка говорила им.");
         }
-        catch (System.Threading.Tasks.TaskCanceledException)
+        catch (Exception ex) when (ex is TimeoutException or System.Threading.Tasks.TaskCanceledException)
         {
             FishStatus.Text = "Fish Audio не ответил вовремя. Попробуйте ещё раз.";
         }

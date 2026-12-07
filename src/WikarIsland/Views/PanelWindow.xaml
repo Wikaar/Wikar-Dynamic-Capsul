@@ -1699,7 +1699,7 @@
                             <TextBlock Text="СВОЙ ГОЛОС — FISH AUDIO" Style="{StaticResource SetGroup}"/>
                             <ToggleButton x:Name="Help3" Style="{StaticResource HelpToggle}"/>
                         </StackPanel>
-                        <TextBlock Style="{StaticResource SetHint}" Margin="4,0,4,6" Text="Свой голос с fish.audio: войдите на сайте, создайте ключ на странице API Keys и выберите голос — ID это хвост ссылки на голос (fish.audio/…/m/ID). Модель s2.1-pro-free бесплатная. Скорость: «Качество» — около полсекунды до первого звука, «Быстро» — около 0,3 с, «Быстрее всего» — ещё быстрее, но чуть проще звучит. Короткие фразы («Слушаю, сэр», «Готово») один раз озвучиваются и дальше звучат с диска мгновенно и бесплатно. Если Fish Audio не ответит, Капсулка скажет голосом Брайан, а без интернета — голосом Windows. Используйте голоса, на которые у вас есть права."
+                        <TextBlock Style="{StaticResource SetHint}" Margin="4,0,4,6" Text="Свой голос с fish.audio: войдите на сайте, создайте ключ на странице API Keys и выберите голос — ID это хвост ссылки на голос (fish.audio/…/m/ID). Модель s2.1-pro-free бесплатная. Голос идёт потоком: начинает звучать, пока остаток фразы ещё синтезируется. Скорость: «Качество» — около полсекунды до первого звука, «Быстро» — около 0,3 с, «Быстрее всего» — ещё быстрее, но чуть проще звучит. «Прослушать» покажет, сколько миллисекунд прошло на самом деле. Короткие фразы («Слушаю, сэр», «Готово») один раз озвучиваются и дальше звучат с диска мгновенно и бесплатно. Если Fish Audio не ответит, Капсулка скажет голосом Брайан, а без интернета — голосом Windows. Используйте голоса, на которые у вас есть права."
                                    Visibility="{Binding IsChecked, ElementName=Help3, Converter={StaticResource BoolToVis}}"/>
                         <Border Style="{StaticResource SetCard}">
                             <StackPanel>
@@ -1789,7 +1789,7 @@
                         <CheckBox x:Name="LiveOwnVoiceBox" Style="{StaticResource SetCheck}" Click="Live_Changed">
                             <StackPanel>
                                 <TextBlock Text="Говорить голосом Капсулки вместо голоса Gemini" TextWrapping="Wrap"/>
-                                <TextBlock Text="Голос из раздела «Голос» выше, в том числе Fish Audio. Ответ звучит на 1–2 секунды позже" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                <TextBlock Text="Голос из раздела «Голос» выше, в том числе Fish Audio. Ответ звучит чуть позже, чем голос Gemini" FontSize="11" Foreground="{DynamicResource ThF_FF8C8C97}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                             </StackPanel>
                         </CheckBox>
                         <CheckBox x:Name="LiveBargeInBox" Style="{StaticResource SetCheck}" Click="Live_Changed">

@@ -12,8 +12,9 @@ namespace WikarIsland.Services;
 /// <summary>
 /// Свой голос Капсулки через Fish Audio: пользователь сам вставляет ключ API и ID голоса
 /// (хвост ссылки fish.audio/…/m/&lt;id&gt;). Никаких голосов в программе не зашито.
-/// POST https://api.fish.audio/v1/tts → mp3. Модель задаётся заголовком model:
-/// s2.1-pro-free доступна на бесплатном аккаунте.
+/// POST https://api.fish.audio/v1/tts. Модель задаётся заголовком model: s2.1-pro-free доступна на бесплатном аккаунте.
+/// Звук идёт потоком (<see cref="StreamAsync(string, Action{byte[], int}, CancellationToken)"/>): сырой PCM приходит
+/// кусками по мере синтеза и играет сразу, не дожидаясь конца фразы — как в JARVIS PRO.
 /// </summary>
 public static class FishAudioTts
 {
@@ -73,23 +74,33 @@ public static class FishAudioTts
         return slash >= 0 ? s[(slash + 1)..] : s;
     }
 
-    public static Task<byte[]> SynthesizeAsync(string text, CancellationToken token) =>
-        SynthesizeAsync(text, App.Settings.FishKey, App.Settings.FishVoiceId, App.Settings.FishModel, App.Settings.VoiceRate, token);
+    // ---------- потоковый голос (как в JARVIS PRO) ----------
 
-    public static async Task<byte[]> SynthesizeAsync(string text, string key, string voice, string model, int ratePercent, CancellationToken token)
+    /// <summary>Через сколько миллисекунд пришёл первый звук последней фразы (для настроек и журнала).</summary>
+    public static int LastFirstAudioMs { get; private set; } = -1;
+
+    /// <summary>
+    /// Фраза потоком: Fish Audio отдаёт сырой PCM (24 кГц, 16 бит, моно) по мере генерации, и каждый кусок
+    /// сразу уходит в <paramref name="onAudio"/> — голос начинает звучать, пока остаток фразы ещё синтезируется.
+    /// Если сеть замолчала дольше 8 секунд, запрос обрывается, а не висит до общего таймаута.
+    /// </summary>
+    /// <returns>Сколько байт звука пришло.</returns>
+    public static async Task<long> StreamAsync(string text, Action<byte[], int> onAudio, CancellationToken token)
     {
+        AppSettings s = App.Settings;
         try
         {
-            return await SynthesizeAsync(text, key, voice, model, ratePercent, Latency, token);
+            return await StreamAsync(text, s.FishKey, s.FishVoiceId, s.FishModel, s.VoiceRate, Latency, onAudio, token);
         }
         catch (HttpRequestException ex) when (Latency == "low" && ex.StatusCode == System.Net.HttpStatusCode.BadRequest)
         {
             // модель не знает режим low — говорим в balanced
-            return await SynthesizeAsync(text, key, voice, model, ratePercent, "balanced", token);
+            return await StreamAsync(text, s.FishKey, s.FishVoiceId, s.FishModel, s.VoiceRate, "balanced", onAudio, token);
         }
     }
 
-    private static async Task<byte[]> SynthesizeAsync(string text, string key, string voice, string model, int ratePercent, string latency, CancellationToken token)
+    private static async Task<long> StreamAsync(string text, string key, string voice, string model, int ratePercent, string latency,
+        Action<byte[], int> onAudio, CancellationToken token)
     {
         string id = VoiceId(voice);
         if (key.Trim().Length == 0) throw new InvalidOperationException("Нет ключа Fish Audio");
@@ -99,8 +110,8 @@ public static class FishAudioTts
         {
             ["text"] = text,
             ["reference_id"] = id,
-            ["format"] = "mp3",
-            ["mp3_bitrate"] = 128,
+            ["format"] = "pcm",
+            ["sample_rate"] = PcmVoicePlayer.SampleRate,
             ["latency"] = latency,
             ["normalize"] = true,
             ["prosody"] = new JsonObject { ["speed"] = Math.Clamp(1 + ratePercent / 100.0, 0.5, 2.0) },
@@ -112,17 +123,50 @@ public static class FishAudioTts
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key.Trim());
         request.Headers.TryAddWithoutValidation("model", string.IsNullOrWhiteSpace(model) ? DefaultModel : model.Trim());
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(8 + text.Length / 20, 12, 30)));
-        using HttpResponseMessage response = await Http.SendAsync(request, timeout.Token);
-        if (!response.IsSuccessStatusCode)
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        LastFirstAudioMs = -1;
+
+        // сторож: каждый пришедший кусок откладывает обрыв ещё на 8 секунд
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(token);
+        stall.CancelAfter(TimeSpan.FromSeconds(10)); // на подключение и первый звук
+        try
         {
-            string error = await response.Content.ReadAsStringAsync(timeout.Token);
-            throw new HttpRequestException(Explain((int)response.StatusCode, error), null, response.StatusCode);
+            using HttpResponseMessage response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stall.Token);
+            if (!response.IsSuccessStatusCode)
+            {
+                string error = await response.Content.ReadAsStringAsync(stall.Token);
+                throw new HttpRequestException(Explain((int)response.StatusCode, error), null, response.StatusCode);
+            }
+
+            await using System.IO.Stream stream = await response.Content.ReadAsStreamAsync(stall.Token);
+            var buffer = new byte[8192];
+            int carry = 0; // нечётный байт с прошлого куска: сэмпл 16 бит не должен разрываться
+            long total = 0;
+            while (true)
+            {
+                int read = await stream.ReadAsync(buffer.AsMemory(carry, buffer.Length - carry), stall.Token);
+                if (read == 0) break;
+                stall.CancelAfter(TimeSpan.FromSeconds(8));
+                int available = carry + read;
+                int whole = available & ~1;
+                if (whole > 0)
+                {
+                    if (LastFirstAudioMs < 0) LastFirstAudioMs = (int)clock.ElapsedMilliseconds;
+                    var chunk = new byte[whole];
+                    Buffer.BlockCopy(buffer, 0, chunk, 0, whole);
+                    onAudio(chunk, whole);
+                    total += whole;
+                }
+                carry = available - whole;
+                if (carry > 0) buffer[0] = buffer[whole];
+            }
+            if (total < 200) throw new InvalidOperationException("Fish Audio вернул пустой звук");
+            return total;
         }
-        byte[] mp3 = await response.Content.ReadAsByteArrayAsync(timeout.Token);
-        if (mp3.Length < 200) throw new InvalidOperationException("Fish Audio вернул пустой звук");
-        return mp3;
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException("Fish Audio перестал присылать звук");
+        }
     }
 
     /// <summary>Понятная причина ошибки для подсказки в настройках.</summary>

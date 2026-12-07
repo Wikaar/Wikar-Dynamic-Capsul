@@ -40,6 +40,9 @@ public sealed class LiquidPill : FrameworkElement
     public bool GlowEnabled { get; set; } = true;
     public Func<float>? AudioLevel { get; set; }
 
+    /// <summary>Громкость голоса Капсулки, пока она говорит (null — молчит или громкость не измерить).</summary>
+    public Func<float?>? VoiceLevel { get; set; }
+
     /// <summary>Неоновая окантовка: обводка этим цветом и свечение вокруг (кроме моментов, когда светит обложка).</summary>
     public Color? NeonColor { get; set; }
 
@@ -105,8 +108,9 @@ public sealed class LiquidPill : FrameworkElement
         bool away = (DateTime.Now - _lastMove).TotalSeconds > SleepAfterSeconds;
         _sag += ((away ? 3.5 : 0) - _sag) * 0.03;
 
-        // музыка: реальный уровень звука
-        float raw = MusicPlaying ? (AudioLevel?.Invoke() ?? 0f) : 0f;
+        // голос Капсулки или музыка: реальный уровень звука (голос важнее — капсула «говорит» вместе с ним)
+        float raw = VoiceLevel?.Invoke() is float voice ? voice * 0.8f
+            : MusicPlaying ? (AudioLevel?.Invoke() ?? 0f) : 0f;
         _level += (raw - _level) * (raw > _level ? 0.55 : 0.18);
         _phase += 0.33;
         _pulse *= 0.88;

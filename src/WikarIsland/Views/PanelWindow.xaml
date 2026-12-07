@@ -1915,14 +1915,14 @@
                                 <WrapPanel x:Name="CodexEffortPanel"/>
                                 <TextBlock Text="Доступ ИИ к компьютеру" Style="{StaticResource SetHint}" Margin="2,8,0,2"/>
                                 <WrapPanel>
-                                    <RadioButton x:Name="CodexAccessAnswers" Content="Только ответы" GroupName="CodexAccess" Style="{StaticResource SetRadio}" Click="CodexAccess_Click"/>
-                                    <RadioButton x:Name="CodexAccessFull" Content="Полный доступ" GroupName="CodexAccess" Style="{StaticResource SetRadio}" Click="CodexAccess_Click"/>
+                                    <RadioButton x:Name="CodexAccessAnswers" Content="Только инструменты Капсулки" GroupName="CodexAccess" Style="{StaticResource SetRadio}" Click="CodexAccess_Click"/>
+                                    <RadioButton x:Name="CodexAccessFull" Content="Полный доступ (+ PowerShell)" GroupName="CodexAccess" Style="{StaticResource SetRadio}" Click="CodexAccess_Click"/>
                                 </WrapPanel>
                                 <TextBlock Style="{StaticResource SetHint}" Margin="2,2,0,0" TextWrapping="Wrap"
-                                           Text="Полный доступ: ChatGPT сам выполняет команды PowerShell на этом компьютере. Включайте осознанно."/>
+                                           Text="ChatGPT пользуется теми же инструментами Капсулки, что и другие мозги: музыка, радио, слежение за ценами, расписание, окна программ. Полный доступ добавляет ему команды PowerShell на этом компьютере — включайте осознанно."/>
                             </StackPanel>
                             <TextBlock Style="{StaticResource SetHint}" Margin="2,8,0,0" TextWrapping="Wrap"
-                                       Text="Работает через официальный Codex от OpenAI: вход в браузере, пароль Капсулка не видит, лимиты — из вашей подписки ChatGPT. Codex (около 150 МБ) скачивается с GitHub OpenAI при первом входе. Модели и лимиты зависят от аккаунта. Быстрые команды (громкость, музыка, таймеры) по-прежнему выполняются сразу, без ИИ; на сбой ChatGPT отвечает запасной Groq."/>
+                                       Text="Работает через официальный Codex от OpenAI: вход в браузере, пароль Капсулка не видит, лимиты — из вашей подписки ChatGPT. Codex (около 150 МБ) скачивается с GitHub OpenAI при первом входе. Модели и лимиты зависят от аккаунта. Быстрые команды (громкость, таймеры) выполняются сразу, без ИИ; на сбой ChatGPT отвечает запасной Groq."/>
                         </StackPanel>
                         <TextBlock x:Name="AiStatus" Style="{StaticResource SetHint}" Margin="0,2,0,2" Text="Без ключа Капсулка выполняет команды, а вопросы открывает в ChatGPT. Ключ хранится зашифрованным."/>
                             </StackPanel>

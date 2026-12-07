@@ -157,6 +157,10 @@ public static class CodexBrain
                 WorkingDirectory = WorkDir,
             };
             info.Environment["CODEX_HOME"] = CodexHome;
+            // инструменты Капсулки: свой MCP-сервер на 127.0.0.1, Codex находит его в config.toml своей папки
+            CapsulMcpServer.EnsureStarted();
+            WriteConfig();
+            info.Environment[CapsulMcpServer.TokenVariable] = CapsulMcpServer.Token;
             // поиск по файлам (rg.exe) из пакета — как в JARVIS PRO
             string pathDir = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(exe)!)!, "codex-path");
             if (Directory.Exists(pathDir)) info.Environment["PATH"] = pathDir + ";" + Environment.GetEnvironmentVariable("PATH");
@@ -198,6 +202,24 @@ public static class CodexBrain
             // уже закрыт
         }
         _process = null;
+    }
+
+    /// <summary>
+    /// config.toml Codex в папке Капсулки: только подключение к инструментам Капсулки. Порт меняется
+    /// от запуска к запуску, поэтому файл пишется заново перед каждым стартом Codex.
+    /// </summary>
+    private static void WriteConfig()
+    {
+        string config =
+            "# Пишет Капсулка перед каждым запуском Codex — правки вручную будут перезаписаны.\n" +
+            $"[mcp_servers.{CapsulMcpServer.Name}]\n" +
+            $"url = \"{CapsulMcpServer.Url}\"\n" +
+            $"bearer_token_env_var = \"{CapsulMcpServer.TokenVariable}\"\n" +
+            "startup_timeout_sec = 20\n" +
+            "tool_timeout_sec = 180\n" +
+            // свои инструменты не переспрашиваем: опасное (выключение, корзина) Капсулка и так подтверждает голосом
+            "default_tools_approval_mode = \"approve\"\n";
+        File.WriteAllText(Path.Combine(CodexHome, "config.toml"), config, new UTF8Encoding(false));
     }
 
     private static string WorkDir => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -310,13 +332,23 @@ public static class CodexBrain
     }
 
     /// <summary>
-    /// Codex спрашивает разрешения. С полным доступом такие вопросы не приходят вовсе; в режиме «только ответы»
+    /// Codex спрашивает разрешения. С полным доступом такие вопросы не приходят вовсе; в режиме «только инструменты Капсулки»
     /// любая команда, меняющая что-то на компьютере, отклоняется.
     /// </summary>
     private static void AnswerServerRequest(string method, JsonNode id, JsonObject @params)
     {
+        // свои инструменты Капсулки (MCP-сервер capsul) разрешаем всегда — опасное они подтверждают сами
+        bool ours = @params.ToJsonString().Contains("\"" + CapsulMcpServer.Name + "\"", StringComparison.Ordinal);
+        if (method.Contains("elicitation", StringComparison.OrdinalIgnoreCase))
+        {
+            App.LogVoice($"  Codex спрашивает про инструмент Капсулки → {(ours ? "разрешаю" : "отказываю")}");
+            Send(new JsonObject { ["id"] = id, ["result"] = ours
+                ? new JsonObject { ["action"] = "accept", ["content"] = new JsonObject() }
+                : new JsonObject { ["action"] = "decline" } });
+            return;
+        }
         bool approval = method.EndsWith("requestApproval", StringComparison.Ordinal);
-        string decision = approval && App.Settings.CodexFullAccess ? "accept" : "decline";
+        string decision = approval && (ours || App.Settings.CodexFullAccess) ? "accept" : "decline";
         if (approval)
         {
             string what = @params["command"]?.ToString() ?? @params["reason"]?.ToString() ?? method;

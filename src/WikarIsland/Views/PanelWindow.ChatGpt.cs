@@ -260,8 +260,8 @@ public partial class PanelWindow
         App.Settings.CodexFullAccess = CodexAccessFull.IsChecked == true;
         App.Settings.Save();
         AiStatus.Text = App.Settings.CodexFullAccess
-            ? "Полный доступ: ChatGPT может сам выполнять команды на этом компьютере."
-            : "Только ответы: ChatGPT ничего не меняет на компьютере.";
+            ? "Полный доступ: кроме инструментов Капсулки, ChatGPT может сам выполнять команды PowerShell."
+            : "Только инструменты Капсулки: музыка, радио, слежение, расписание, окна — без команд PowerShell.";
     }
 
     private async void CodexTest_Click(object sender, RoutedEventArgs e)
